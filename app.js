@@ -1,0 +1,141 @@
+// Alyssa's Witchy Workings: sign-in, home screen and section routing.
+// Stage 1 (the shell). The sections are placeholders until they are built.
+(function () {
+  'use strict';
+
+  var SECTIONS = {
+    workings:   { title: 'Workings',      glyph: '✦', group: 'main',   blurb: 'Your spell log: planned and cast workings.' },
+    supplies:   { title: 'Supplies',      glyph: '❖', group: 'main',   blurb: 'Your tools and materials, and what you have on hand.' },
+    mechanisms: { title: 'Mechanisms',    glyph: '☽', group: 'manage', blurb: 'How a spell works: jar, candle, sigil and more.' },
+    steps:      { title: 'Casting steps', glyph: '✧', group: 'manage', blurb: 'The default checklist every new working starts with.' },
+    settings:   { title: 'Settings',      glyph: '⚙', group: 'manage', blurb: 'Theme and other preferences.' }
+  };
+  var ORDER = ['workings', 'supplies', 'mechanisms', 'steps', 'settings'];
+  var APP_NAME = 'Alyssa’s Witchy Workings';
+
+  function $(id) { return document.getElementById(id); }
+  var loadingView = $('loading-view'), loginView = $('login-view'), homeView = $('home-view'),
+      sectionView = $('section-view'), slimHeader = $('slim-header'), bootError = $('boot-error'),
+      loginForm = $('login-form'), loginButton = $('login-button'), loginError = $('login-error');
+
+  function showOnly(which) {
+    loadingView.hidden = which !== 'loading';
+    loginView.hidden = which !== 'login';
+    homeView.hidden = which !== 'home';
+    sectionView.hidden = which !== 'section';
+    slimHeader.hidden = which !== 'section';
+  }
+
+  function fail(message) {
+    showOnly('none');
+    bootError.textContent = message;
+    bootError.hidden = false;
+  }
+
+  if (!window.WORKINGS_CONFIG || !window.supabase) {
+    fail('Could not load the sign-in library. Check your connection and reload the page.');
+    return;
+  }
+  var client = window.supabase.createClient(
+    window.WORKINGS_CONFIG.supabaseUrl, window.WORKINGS_CONFIG.supabaseKey);
+
+  // ---------- Home links ----------
+  function buildLinks() {
+    ORDER.forEach(function (key) {
+      var s = SECTIONS[key];
+      var a = document.createElement('a');
+      a.className = 'link-card';
+      a.href = '#/' + key;
+      var glyph = document.createElement('span');
+      glyph.className = 'link-glyph';
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.textContent = s.glyph;
+      var text = document.createElement('span');
+      text.className = 'link-text';
+      var name = document.createElement('strong');
+      name.textContent = s.title;
+      var blurb = document.createElement('span');
+      blurb.textContent = s.blurb;
+      text.appendChild(name);
+      text.appendChild(blurb);
+      a.appendChild(glyph);
+      a.appendChild(text);
+      $(s.group === 'main' ? 'links-main' : 'links-manage').appendChild(a);
+    });
+  }
+
+  // ---------- Routing ----------
+  var session = null;
+
+  function route() {
+    if (!session) return;
+    var key = location.hash.replace(/^#\/?/, '').split('/')[0];
+    if (key && SECTIONS[key]) {
+      var s = SECTIONS[key];
+      $('slim-title').textContent = s.title;
+      $('section-title').textContent = s.title;
+      $('section-blurb').textContent = s.blurb;
+      document.title = s.title + ' · ' + APP_NAME;
+      showOnly('section');
+    } else {
+      document.title = APP_NAME;
+      showOnly('home');
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function onSession(next) {
+    session = next;
+    if (!session) {
+      document.title = APP_NAME;
+      showOnly('login');
+      return;
+    }
+    route();
+  }
+
+  window.addEventListener('hashchange', route);
+
+  // ---------- Sign in and out ----------
+  loginForm.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    loginError.hidden = true;
+    loginButton.disabled = true;
+    loginButton.textContent = 'Signing in...';
+    var res;
+    try {
+      res = await client.auth.signInWithPassword({
+        email: $('email').value.trim(),
+        password: $('password').value
+      });
+    } catch (err) {
+      res = { error: { message: 'Could not reach the server. Check your connection and try again.' } };
+    }
+    loginButton.disabled = false;
+    loginButton.textContent = 'Sign in';
+    if (res.error) {
+      loginError.textContent = res.error.message === 'Invalid login credentials'
+        ? 'That email and password do not match.' : res.error.message;
+      loginError.hidden = false;
+      return;
+    }
+    loginForm.reset();
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.js-signout'), function (btn) {
+    btn.addEventListener('click', function () {
+      location.hash = '#/';
+      client.auth.signOut();
+    });
+  });
+
+  // ---------- Start ----------
+  buildLinks();
+  client.auth.onAuthStateChange(function (event, next) {
+    // Ignore refreshes of the same signed-in user, so the screen does not jump.
+    if (next && session && next.user.id === session.user.id) { session = next; return; }
+    onSession(next);
+  });
+  client.auth.getSession().then(function (res) { onSession(res.data.session); })
+    .catch(function () { fail('Could not check your sign-in. Check your connection and reload the page.'); });
+})();
