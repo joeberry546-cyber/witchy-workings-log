@@ -1,5 +1,5 @@
 // Alyssa's Witchy Workings: sign-in, home screen and section routing.
-// Stage 1 (the shell). The sections are placeholders until they are built.
+// The shell. Sections without their own file are placeholders until they are built.
 (function () {
   'use strict';
 
@@ -39,6 +39,9 @@
   var client = window.supabase.createClient(
     window.WORKINGS_CONFIG.supabaseUrl, window.WORKINGS_CONFIG.supabaseKey);
 
+  if (window.Workings) window.Workings.init(client, $('workings-root'));
+  if (window.Supplies) window.Supplies.init(client, $('supplies-root'));
+
   // ---------- Home links ----------
   function buildLinks() {
     ORDER.forEach(function (key) {
@@ -76,6 +79,11 @@
       $('section-title').textContent = s.title;
       $('section-blurb').textContent = s.blurb;
       document.title = s.title + ' · ' + APP_NAME;
+      var mod = key === 'workings' ? window.Workings : key === 'supplies' ? window.Supplies : null;
+      $('section-placeholder').hidden = !!mod;
+      $('workings-root').hidden = key !== 'workings' || !mod;
+      $('supplies-root').hidden = key !== 'supplies' || !mod;
+      if (mod) { var parts = location.hash.replace(/^#\/?/, '').split('/'); mod.show(parts[1] || '', parts[2] || ''); }
       showOnly('section');
     } else {
       document.title = APP_NAME;

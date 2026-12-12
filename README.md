@@ -8,11 +8,13 @@ Uses the same Supabase project and login as the Database editor.
 - `styles.css`: all styles. Colors are named variables at the top, so a theme is a different set of values.
 - `app.js`: sign-in and sign-out, the home links, and simple routing (`#/workings`, `#/supplies`, and so on).
 - `config.js`: the Supabase project URL and publishable key. The secret and service_role keys must never go in here.
+- `workings.js`: the workings list (Planned and Cast toggles, title search, New working), the working page (header, tab bar, Mark as cast, delete with an "are you sure" step) and the Craft the Spell tab.
+- `supplies.js`: the Supplies inventory (tools and materials), with filters, search, add, edit and delete.
+- `favicon.svg` and `apple-touch-icon.png`: the app icon (a teal book with a gold ribbon and the script A). The home-screen icon is 180 by 180 with square corners; iOS rounds it.
 
 ## Status
 Stage 1 (the shell) only. The sections Workings, Supplies, Mechanisms, Casting steps and Settings are placeholders.
 Planned order: workings list, then the working tabs, then the management sections and themes.
-The app icon is not made yet (no favicon or apple-touch-icon files).
 
 ## Running and deploying
 - Open `index.html` through a local web server, or deploy to Netlify from GitHub (no build command; publish the folder as is).
