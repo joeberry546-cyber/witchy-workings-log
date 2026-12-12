@@ -455,3 +455,58 @@ a { color: var(--teal); }
 .supply-form .check-row input { width: 24px; height: 24px; flex-shrink: 0; accent-color: var(--pine); }
 .item-card > summary { flex-wrap: wrap; }
 .new-working .supply-form label:first-child { margin-top: 0; }
+
+/* ---------- Materials tab ---------- */
+.gather-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.gather-head .group-head { margin: 22px 0 10px; }
+.gather-count { font-size: 0.85rem; color: var(--text-soft); }
+.gather-list { display: flex; flex-direction: column; gap: 8px; }
+.gather-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  min-height: 60px; padding: 8px 14px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: 0 1px 4px var(--shadow);
+}
+.gather-label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: 1; min-width: 0; margin: 0 !important; cursor: pointer; min-height: 44px; }
+.gather-label input { width: 28px; height: 28px; flex-shrink: 0; accent-color: var(--pine); }
+.gather-name { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; color: var(--heading); }
+.gather-row.done .gather-name { text-decoration: line-through; opacity: 0.6; }
+.hint-inline { font-size: 0.78rem; color: var(--text-soft); font-style: italic; }
+.gather-wrap .confirm-inline { margin: 6px 0 4px; }
+.typed-head { font-family: var(--font-display); font-size: 1.15rem; margin: 18px 0 2px; }
+.picker .filter-row input[type="text"] {
+  flex: 1 1 180px; min-width: 0; font: inherit; font-size: 16px; padding: 10px 14px; min-height: 46px;
+  border: 1px solid var(--moss); border-radius: 10px; background: #fff; color: var(--text);
+}
+.picker .filter-row select {
+  font: inherit; font-size: 16px; padding: 10px; min-height: 46px; border: 1px solid var(--moss);
+  border-radius: 10px; background: #fff; color: var(--text);
+}
+@media (min-width: 1000px) {
+  .gather-list { display: grid; grid-template-columns: 1fr 1fr; }
+}
+.mat-details { margin: 6px 0 4px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- The Spell tab ---------- */
+.step-progress { margin: 4px 0 6px; font-weight: 600; color: var(--heading); }
+.step-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin-bottom: 14px; }
+.step-bar span { display: block; height: 100%; width: 0; background: var(--moss); transition: width 0.25s; }
+.step-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.step-card { padding: 14px; }
+.step-card.done { opacity: 0.8; border-color: var(--moss); }
+.step-top { display: flex; align-items: center; gap: 10px; }
+.step-tick { display: flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; margin: 0 !important; cursor: pointer; }
+.step-tick input { width: 30px; height: 30px; accent-color: var(--pine); }
+.step-card .step-title {
+  flex: 1; min-width: 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; color: var(--heading);
+  padding: 8px 10px; min-height: 46px; background: transparent; border: 1px solid transparent; border-radius: 10px;
+}
+.step-card .step-title:focus { background: #fff; border-color: var(--moss); }
+.step-card.done .step-title { text-decoration: line-through; }
+.step-when { display: block; margin: 0 0 6px 58px; font-size: 0.8rem; color: var(--text-soft); }
+.step-when:empty { display: none; }
+.step-card .step-body { margin-top: 6px; min-height: 96px; }
+.step-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.step-foot .btn-quiet { min-width: 48px; text-align: center; }
+.step-foot .btn-quiet:disabled { opacity: 0.35; cursor: default; }
+.step-saved { font-size: 0.8rem; color: var(--text-soft); font-style: italic; }

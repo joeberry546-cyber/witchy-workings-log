@@ -411,18 +411,418 @@
         if (t.key === key) tabButtons[t.key].setAttribute('aria-current', 'page');
         else tabButtons[t.key].removeAttribute('aria-current');
       });
+      if (key === 'materials' && materialsPaint) materialsPaint();
+      if (key === 'craft' && craftRepaint) craftRepaint();
       if (!keepHash) { try { history.replaceState(null, '', '#/workings/' + w.id + '/' + key); } catch (e) { /* ignore */ } }
     }
 
-    ['groundwork', 'materials', 'spell', 'records'].forEach(function (k) {
+    ['groundwork', 'records'].forEach(function (k) {
       var t = TABS.filter(function (x) { return x.key === k; })[0];
       panels[k].appendChild(h('h3', { text: t.full }));
       panels[k].appendChild(h('p', { class: 'muted', text: 'This tab is coming in a later stage.' }));
     });
 
     buildCraft(panels.craft);
+    buildMaterials(panels.materials);
+    buildSpell(panels.spell);
     var startKey = TABS.some(function (t) { return t.key === tabKey; }) ? tabKey : 'craft';
     showTab(startKey, true);
+
+    // ----- The Spell: written steps with a tick box each -----
+    function buildSpell(panel) {
+      var steps = [];
+      var listEl = h('div', { class: 'step-list' });
+      var progress = h('p', { class: 'step-progress', role: 'status' });
+      var bar = h('div', { class: 'step-bar', 'aria-hidden': 'true' }, [h('span')]);
+      var errEl = h('p', { class: 'error', role: 'alert', hidden: true });
+      var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add a step' });
+      panel.appendChild(h('h3', { text: 'The Spell' }));
+      panel.appendChild(h('p', { class: 'hint', text: 'Write each part of the spell in its step. Tick a step as you cast it. Text saves by itself when you tap away.' }));
+      panel.appendChild(progress);
+      panel.appendChild(bar);
+      panel.appendChild(errEl);
+      panel.appendChild(listEl);
+      panel.appendChild(h('div', { class: 'row-actions' }, [addBtn]));
+
+      function fail(msg) { errEl.textContent = msg; errEl.hidden = false; }
+      function updateProgress() {
+        var done = steps.filter(function (x) { return x.checked_at; }).length;
+        progress.textContent = steps.length ? done + ' of ' + steps.length + ' steps done' : '';
+        bar.firstChild.style.width = steps.length ? Math.round(done * 100 / steps.length) + '%' : '0%';
+        bar.hidden = !steps.length;
+      }
+      function sorted() { steps.sort(function (a, b) { return a.position - b.position; }); }
+
+      function stepCard(st, idx) {
+        var card = h('article', { class: 'card step-card' + (st.checked_at ? ' done' : '') });
+        var tick = h('input', { type: 'checkbox', 'aria-label': 'Done: ' + st.title });
+        tick.checked = !!st.checked_at;
+        var when = h('span', { class: 'step-when', text: st.checked_at ? 'Done ' + fmt(st.checked_at) : '' });
+        var title = h('input', { type: 'text', class: 'step-title', maxlength: '200', value: st.title, 'aria-label': 'Step title', autocomplete: 'off' });
+        var body = h('textarea', { class: 'step-body', rows: '4', 'aria-label': 'Written spell for ' + st.title, placeholder: 'Write this part of the spell here' }, [st.body || '']);
+        var saved = h('span', { class: 'step-saved', role: 'status' });
+        var up = h('button', { class: 'btn-quiet', type: 'button', 'aria-label': 'Move step up', text: '↑' });
+        var down = h('button', { class: 'btn-quiet', type: 'button', 'aria-label': 'Move step down', text: '↓' });
+        var rm = h('button', { class: 'btn-quiet btn-delete', type: 'button', text: 'Remove' });
+        up.disabled = idx === 0; down.disabled = idx === steps.length - 1;
+
+        tick.addEventListener('change', async function () {
+          var val = tick.checked ? new Date().toISOString() : null;
+          tick.disabled = true;
+          var r = await client.from('working_steps').update({ checked_at: val }).eq('id', st.id);
+          tick.disabled = false;
+          if (r.error) { tick.checked = !tick.checked; fail('Could not save the tick: ' + r.error.message); return; }
+          errEl.hidden = true;
+          st.checked_at = val;
+          card.classList.toggle('done', !!val);
+          when.textContent = val ? 'Done ' + fmt(val) : '';
+          updateProgress();
+        });
+
+        var timer = null, lastTitle = st.title, lastBody = st.body || '';
+        async function saveText() {
+          clearTimeout(timer);
+          var t = title.value.trim();
+          if (!t) { title.value = lastTitle; t = lastTitle; }
+          var b = body.value;
+          if (t === lastTitle && b === lastBody) return;
+          saved.textContent = 'Saving…';
+          var r = await client.from('working_steps').update({ title: t, body: b }).eq('id', st.id);
+          if (r.error) { saved.textContent = 'Not saved'; fail('Could not save this step: ' + r.error.message); return; }
+          errEl.hidden = true;
+          lastTitle = t; lastBody = b; st.title = t; st.body = b;
+          saved.textContent = 'Saved';
+          setTimeout(function () { if (saved.textContent === 'Saved') saved.textContent = ''; }, 2500);
+        }
+        body.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(saveText, 1200); });
+        title.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(saveText, 1200); });
+        title.addEventListener('change', saveText);
+        body.addEventListener('blur', saveText);
+        title.addEventListener('blur', saveText);
+
+        async function move(delta) {
+          var other = steps[idx + delta];
+          if (!other) return;
+          up.disabled = down.disabled = true;
+          var a = st.position, b = other.position;
+          var r1 = await client.from('working_steps').update({ position: b }).eq('id', st.id);
+          var r2 = r1.error ? r1 : await client.from('working_steps').update({ position: a }).eq('id', other.id);
+          if (r1.error || r2.error) { fail('Could not move the step: ' + (r1.error || r2.error).message); paint(); return; }
+          errEl.hidden = true;
+          st.position = b; other.position = a; sorted(); paint();
+          var again = listEl.querySelectorAll('.step-card')[idx + delta];
+          var btn = again && again.querySelector(delta < 0 ? '[aria-label="Move step up"]' : '[aria-label="Move step down"]');
+          if (btn && !btn.disabled) btn.focus();
+        }
+        up.addEventListener('click', function () { move(-1); });
+        down.addEventListener('click', function () { move(1); });
+
+        var confirm = h('div', { class: 'confirm-inline', hidden: true });
+        var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
+        var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
+        confirm.appendChild(h('p', { text: 'Remove “' + st.title + '” and the text written in it? This cannot be undone.' }));
+        confirm.appendChild(h('div', { class: 'row-actions' }, [go, no]));
+        rm.addEventListener('click', function () { confirm.hidden = false; rm.hidden = true; });
+        no.addEventListener('click', function () { confirm.hidden = true; rm.hidden = false; });
+        go.addEventListener('click', async function () {
+          go.disabled = true;
+          var r = await client.from('working_steps').delete().eq('id', st.id);
+          if (r.error) { go.disabled = false; fail('Could not remove the step: ' + r.error.message); return; }
+          errEl.hidden = true;
+          steps = steps.filter(function (x) { return x.id !== st.id; });
+          paint();
+        });
+
+        card.appendChild(h('div', { class: 'step-top' }, [
+          h('label', { class: 'step-tick' }, [tick]),
+          title
+        ]));
+        card.appendChild(when);
+        card.appendChild(body);
+        card.appendChild(h('div', { class: 'step-foot' }, [
+          h('div', { class: 'row-btns' }, [up, down, rm]), saved
+        ]));
+        card.appendChild(confirm);
+        return card;
+      }
+
+      function paint() {
+        clear(listEl);
+        if (!steps.length) listEl.appendChild(h('p', { class: 'muted', text: 'No steps yet. Add the first one below.' }));
+        steps.forEach(function (st, i) { listEl.appendChild(stepCard(st, i)); });
+        updateProgress();
+      }
+
+      addBtn.addEventListener('click', async function () {
+        addBtn.disabled = true;
+        var pos = steps.reduce(function (m, x) { return Math.max(m, x.position); }, 0) + 1;
+        var r = await client.from('working_steps')
+          .insert({ working_id: w.id, position: pos, title: 'New step', body: '' }).select().single();
+        addBtn.disabled = false;
+        if (r.error || !r.data) { fail('Could not add a step: ' + (r.error ? r.error.message : 'no answer')); return; }
+        errEl.hidden = true;
+        steps.push(r.data); sorted(); paint();
+        var cards = listEl.querySelectorAll('.step-card');
+        var t = cards[cards.length - 1].querySelector('.step-title');
+        t.focus(); t.select();
+      });
+
+      (async function load() {
+        progress.textContent = 'Loading…';
+        var r = await client.from('working_steps')
+          .select('id,position,title,body,checked_at').eq('working_id', w.id).order('position');
+        if (r.error) { progress.textContent = ''; fail('Could not load the steps: ' + r.error.message); return; }
+        steps = r.data || []; sorted(); paint();
+      })();
+    }
+
+    // ----- Materials and tools -----
+    var materialsPaint, craftRepaint;
+    function buildMaterials(panel) {
+      var wsRows = [];
+      var msg = h('p', { class: 'muted', role: 'status', text: 'Loading…' });
+      var errBox = h('p', { class: 'error', role: 'alert', hidden: true });
+      var matEl = h('div'), toolEl = h('div');
+      var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add supply' });
+      var picker = h('div', { class: 'card picker', hidden: true });
+      addBtn.addEventListener('click', function () { picker.hidden = false; addBtn.hidden = true; runSearch(); });
+
+      function oops(text) { errBox.textContent = text; errBox.hidden = false; }
+      function nowIso() { return new Date().toISOString(); }
+
+      async function loadWS() {
+        var r = await client.from('working_supplies')
+          .select('id,supply_id,name,kind,gathered_at,supply:supplies(id,name,kind,description,quantity,possessed)')
+          .eq('working_id', w.id);
+        if (token !== view) return;
+        if (r.error) { oops('Could not load the supplies for this working: ' + r.error.message); return; }
+        wsRows = r.data || [];
+        paint();
+      }
+
+      function tickRow(label, tags, checked, onTick, extra) {
+        var box = h('input', { type: 'checkbox', checked: checked });
+        box.addEventListener('change', async function () {
+          errBox.hidden = true;
+          var want = box.checked;
+          box.disabled = true;
+          var ok = await onTick(want);
+          box.disabled = false;
+          if (!ok) box.checked = !want;
+          row.classList.toggle('done', box.checked);
+          paintCounts();
+        });
+        var row = h('div', { class: 'gather-row' + (checked ? ' done' : '') }, [
+          h('label', { class: 'gather-label' }, [box, h('span', { class: 'gather-name', text: label })].concat(tags)),
+        ].concat(extra || []));
+        row.__box = box;
+        return row;
+      }
+
+      var counters = [];
+      function paintCounts() {
+        counters.forEach(function (c) {
+          var boxes = c.list.querySelectorAll('input[type=checkbox]');
+          var done = 0;
+          Array.prototype.forEach.call(boxes, function (b) { if (b.checked) done += 1; });
+          c.el.textContent = boxes.length ? done + ' of ' + boxes.length + ' gathered' : '';
+        });
+      }
+
+      function wsRow(ws) {
+        var typed = !ws.supply_id || !ws.supply;
+        var sup = ws.supply;
+        var name = typed ? ws.name : sup.name;
+        var tags = [];
+        if (typed) tags.push(h('span', { class: 'type-tag tag-dim', text: 'Not in my supplies' }));
+        else if (!sup.possessed) tags.push(h('span', { class: 'type-tag tag-warn', text: 'Not owned' }));
+        if (!typed && sup.quantity != null) tags.push(h('span', { class: 'qty', text: '× ' + sup.quantity + ' on hand' }));
+        var rm = h('button', { class: 'btn-quiet', type: 'button', text: 'Remove' });
+        var confirm = h('div', { class: 'confirm-inline', hidden: true });
+        var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
+        var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
+        confirm.appendChild(h('p', { text: 'Remove “' + name + '” from this working? ' + (typed ? 'It was typed in just for this working, so it will be gone.' : 'It stays in your supplies.') }));
+        confirm.appendChild(h('div', { class: 'row-actions' }, [go, no]));
+        rm.addEventListener('click', function () { confirm.hidden = false; rm.hidden = true; });
+        no.addEventListener('click', function () { confirm.hidden = true; rm.hidden = false; });
+        go.addEventListener('click', async function () {
+          go.disabled = true;
+          var r = await client.from('working_supplies').delete().eq('id', ws.id);
+          go.disabled = false;
+          if (r.error) { oops('Could not remove it: ' + r.error.message); return; }
+          await loadWS();
+        });
+        var wrap = h('div', { class: 'gather-wrap' }, [
+          tickRow(name, tags, !!ws.gathered_at, async function (want) {
+            var at = want ? nowIso() : null;
+            var r = await client.from('working_supplies').update({ gathered_at: at }).eq('id', ws.id);
+            if (r.error) { oops('Could not save that: ' + r.error.message); return false; }
+            ws.gathered_at = at; return true;
+          }, [rm]),
+          confirm
+        ]);
+        return wrap;
+      }
+
+      function itemRow(li) {
+        var it = li.item;
+        var tags = [h('span', { class: 'type-tag', text: it.type ? it.type.name : '' })];
+        var det = itemDetails(it);
+        var btn = h('button', { class: 'btn-quiet', type: 'button', text: 'Details', 'aria-expanded': 'false' });
+        btn.addEventListener('click', function () {
+          var open = det.hidden;
+          det.hidden = !open;
+          btn.setAttribute('aria-expanded', String(open));
+          btn.textContent = open ? 'Hide details' : 'Details';
+          if (open) det.openUp();
+        });
+        var rm = h('button', { class: 'btn-quiet', type: 'button', text: 'Remove' });
+        var confirm = h('div', { class: 'confirm-inline', hidden: true });
+        var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
+        var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
+        confirm.appendChild(h('p', { text: 'Remove “' + it.name + '” from this working? It will also disappear from Craft the Spell. The item stays in your database.' }));
+        confirm.appendChild(h('div', { class: 'row-actions' }, [go, no]));
+        rm.addEventListener('click', function () { confirm.hidden = false; rm.hidden = true; });
+        no.addEventListener('click', function () { confirm.hidden = true; rm.hidden = false; });
+        go.addEventListener('click', async function () {
+          errBox.hidden = true;
+          go.disabled = true;
+          var r = await client.from('working_items').delete().eq('working_id', w.id).eq('item_id', it.id);
+          go.disabled = false;
+          if (r.error) { oops('Could not remove it: ' + r.error.message); return; }
+          var again = await loadLinked(w.id);
+          if (token !== view) return;
+          if (!again.error) linked = again.data || [];
+          paintChips();
+          if (craftRepaint) craftRepaint();
+          paint();
+        });
+        return h('div', { class: 'gather-wrap' }, [
+          tickRow(it.name, tags, !!li.gathered_at, async function (want) {
+            var at = want ? nowIso() : null;
+            var r = await client.from('working_items').update({ gathered_at: at }).eq('working_id', w.id).eq('item_id', it.id);
+            if (r.error) { oops('Could not save that: ' + r.error.message); return false; }
+            li.gathered_at = at; return true;
+          }, [h('div', { class: 'row-btns' }, [btn, rm])]),
+          confirm,
+          det
+        ]);
+      }
+
+      function section(title, rows, emptyText) {
+        var list = h('div', { class: 'gather-list' }, rows);
+        var count = h('span', { class: 'gather-count' });
+        counters.push({ list: list, el: count });
+        return [
+          h('div', { class: 'gather-head' }, [h('h3', { class: 'group-head', text: title }), count]),
+          rows.length ? list : h('p', { class: 'muted', text: emptyText })
+        ].filter(Boolean);
+      }
+
+      function paint() {
+        counters = [];
+        clear(matEl); clear(toolEl);
+        msg.textContent = '';
+        var herbCrystal = linked.filter(function (li) {
+          return li.item && li.item.type && (li.item.type.key === 'herb' || li.item.type.key === 'crystal');
+        }).sort(function (a, b) { return a.item.name.localeCompare(b.item.name); });
+        var mats = wsRows.filter(function (r) { return ((r.supply && r.supply_id) ? r.supply.kind : r.kind) === 'material'; })
+          .sort(function (a, b) { return ((a.supply || a).name).localeCompare((b.supply || b).name); });
+        var tools = wsRows.filter(function (r) { return ((r.supply && r.supply_id) ? r.supply.kind : r.kind) === 'tool'; })
+          .sort(function (a, b) { return ((a.supply || a).name).localeCompare((b.supply || b).name); });
+        var matRows = herbCrystal.map(itemRow).concat(mats.map(wsRow));
+        section('Materials', matRows, 'No materials yet. Herbs and crystals you link in Craft the Spell appear here by themselves; add other materials with Add supply.')
+          .forEach(function (n) { matEl.appendChild(n); });
+        section('Tools', tools.map(wsRow), 'No tools yet. Use Add supply to pick the tools this working needs.')
+          .forEach(function (n) { toolEl.appendChild(n); });
+        paintCounts();
+      }
+
+      // Picker
+      var pSearch = h('input', { type: 'search', class: 'search', placeholder: 'Search your supplies', 'aria-label': 'Search your supplies', autocomplete: 'off' });
+      var pKind = h('select', { 'aria-label': 'Filter by kind' }, [
+        h('option', { value: '', text: 'Tools and materials' }),
+        h('option', { value: 'material', text: 'Materials only' }),
+        h('option', { value: 'tool', text: 'Tools only' })
+      ]);
+      var pMsg = h('p', { class: 'muted', role: 'status' });
+      var pResults = h('div', { class: 'pick-results' });
+      var pDone = h('button', { class: 'btn-quiet', type: 'button', text: 'Done' });
+      pDone.addEventListener('click', function () { picker.hidden = true; addBtn.hidden = false; });
+
+      var tName = h('input', { id: 'typed-name', type: 'text', maxlength: '200', placeholder: 'Name', autocomplete: 'off' });
+      var tKind = h('select', { 'aria-label': 'Kind' }, [
+        h('option', { value: 'material', text: 'Material' }), h('option', { value: 'tool', text: 'Tool' })
+      ]);
+      var tAdd = h('button', { class: 'btn-primary', type: 'button', text: 'Add to this working' });
+      var tErr = h('p', { class: 'error', role: 'alert', hidden: true });
+      tAdd.addEventListener('click', async function () {
+        tErr.hidden = true;
+        var n = tName.value.trim();
+        if (!n) { tErr.textContent = 'Please type a name.'; tErr.hidden = false; return; }
+        tAdd.disabled = true;
+        var r = await client.from('working_supplies').insert({ working_id: w.id, name: n, kind: tKind.value });
+        tAdd.disabled = false;
+        if (r.error) { tErr.textContent = 'Could not add it: ' + r.error.message; tErr.hidden = false; return; }
+        tName.value = '';
+        await loadWS();
+      });
+
+      picker.appendChild(h('div', { class: 'filter-row' }, [pSearch, pKind]));
+      picker.appendChild(pMsg);
+      picker.appendChild(pResults);
+      picker.appendChild(h('h4', { class: 'typed-head', text: 'Not in my supplies' }));
+      picker.appendChild(h('p', { class: 'hint', text: 'Type something just for this working. It is not added to your supplies.' }));
+      picker.appendChild(h('div', { class: 'filter-row' }, [tName, tKind]));
+      picker.appendChild(h('div', { class: 'row-actions' }, [tAdd]));
+      picker.appendChild(tErr);
+      picker.appendChild(h('div', { class: 'row-actions' }, [pDone]));
+
+      var seq = 0, timer = null;
+      async function runSearch() {
+        var mine = ++seq;
+        pMsg.textContent = 'Searching…';
+        var q = client.from('supplies').select('id,name,kind,description,quantity,possessed').eq('active', true).order('name').limit(40);
+        var text = pSearch.value.trim().replace(/[\\%_]/g, '\\$&');
+        if (text) q = q.ilike('name', '%' + text + '%');
+        if (pKind.value) q = q.eq('kind', pKind.value);
+        var r = await q;
+        if (mine !== seq || token !== view) return;
+        clear(pResults);
+        if (r.error) { pMsg.textContent = 'Could not search: ' + r.error.message; return; }
+        var have = {};
+        wsRows.forEach(function (x) { if (x.supply_id) have[x.supply_id] = true; });
+        var rows = (r.data || []).filter(function (s) { return !have[s.id]; });
+        pMsg.textContent = rows.length ? '' : 'Nothing to add here. Supplies already on this working are not shown.';
+        rows.forEach(function (s) {
+          var b = h('button', { class: 'pick-row', type: 'button' }, [
+            h('span', { class: 'pick-name', text: s.name }),
+            h('span', { class: 'type-tag', text: s.kind === 'tool' ? 'Tool' : 'Material' }),
+            s.possessed ? null : h('span', { class: 'type-tag tag-warn', text: 'Not owned' }),
+            s.quantity != null ? h('span', { class: 'qty', text: '× ' + s.quantity }) : null
+          ]);
+          b.addEventListener('click', async function () {
+            b.disabled = true;
+            var ins = await client.from('working_supplies').insert({ working_id: w.id, supply_id: s.id });
+            if (ins.error) { b.disabled = false; pMsg.textContent = 'Could not add it: ' + ins.error.message; return; }
+            await loadWS();
+            runSearch();
+          });
+          pResults.appendChild(b);
+        });
+      }
+      pSearch.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(runSearch, 250); });
+      pKind.addEventListener('change', runSearch);
+
+      panel.appendChild(h('div', { class: 'list-head' }, [h('h3', { text: 'Materials and tools' }), addBtn]));
+      panel.appendChild(picker);
+      panel.appendChild(errBox);
+      panel.appendChild(msg);
+      panel.appendChild(matEl);
+      panel.appendChild(toolEl);
+      materialsPaint = paint;
+      loadWS();
+    }
 
     // ----- Craft the Spell -----
     function buildCraft(panel) {
@@ -596,8 +996,38 @@
       panel.appendChild(picker);
       panel.appendChild(emptyMsg);
       panel.appendChild(listEl);
+      craftRepaint = function () { paintLinked(); paintChips(); };
       paintLinked();
     }
+  }
+
+  // The read-only details of a linked item, folded away until asked for
+  function itemDetails(it) {
+    var body = h('div', { class: 'item-body mat-details', hidden: true });
+    if (it.scientific_name) body.appendChild(h('p', { class: 'sci', text: it.scientific_name }));
+    if (it.description) body.appendChild(h('p', { text: it.description }));
+    var fields = it.type && Array.isArray(it.type.fields) ? it.type.fields : [];
+    var det = it.details || {};
+    var rows = [];
+    fields.forEach(function (f) {
+      var v = det[f.name];
+      if (v == null || v === '' || (Array.isArray(v) && !v.length)) return;
+      rows.push(h('div', { class: 'kv' }, [
+        h('dt', { text: humanize(f.name) }),
+        h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })
+      ]));
+    });
+    if (rows.length) body.appendChild(h('dl', { class: 'kvs' }, rows));
+    var conn = h('div', { class: 'connections' });
+    body.appendChild(conn);
+    body.appendChild(h('p', { class: 'hint-inline', text: 'Linked in Craft the Spell. Add or remove it there.' }));
+    var loaded = false;
+    body.openUp = function () {
+      if (loaded) return;
+      loaded = true;
+      loadConnections(it.id, conn);
+    };
+    return body;
   }
 
   // What an item is connected to (read-only), from the links table
