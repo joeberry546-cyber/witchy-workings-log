@@ -1,6 +1,6 @@
 // Alyssa's Witchy Workings: the workings list and a first, simple working page.
-// The list, the working page with its tab bar, and the Craft the Spell tab.
-// The other four tabs arrive in later stages.
+// The list, the working page with its tab bar, and the tabs: Craft the Spell,
+// Groundwork, Materials, The Spell and Records.
 (function () {
   'use strict';
 
@@ -416,15 +416,11 @@
       if (!keepHash) { try { history.replaceState(null, '', '#/workings/' + w.id + '/' + key); } catch (e) { /* ignore */ } }
     }
 
-    ['groundwork', 'records'].forEach(function (k) {
-      var t = TABS.filter(function (x) { return x.key === k; })[0];
-      panels[k].appendChild(h('h3', { text: t.full }));
-      panels[k].appendChild(h('p', { class: 'muted', text: 'This tab is coming in a later stage.' }));
-    });
-
     buildCraft(panels.craft);
     buildMaterials(panels.materials);
     buildSpell(panels.spell);
+    buildGroundwork(panels.groundwork);
+    buildRecords(panels.records);
     var startKey = TABS.some(function (t) { return t.key === tabKey; }) ? tabKey : 'craft';
     showTab(startKey, true);
 
@@ -573,6 +569,277 @@
           .select('id,position,title,body,checked_at').eq('working_id', w.id).order('position');
         if (r.error) { progress.textContent = ''; fail('Could not load the steps: ' + r.error.message); return; }
         steps = r.data || []; sorted(); paint();
+      })();
+    }
+
+    // ----- Groundwork: a to-do list for before casting -----
+    function buildGroundwork(panel) {
+      var tasks = [];
+      var listEl = h('div', { class: 'step-list' });
+      var progress = h('p', { class: 'step-progress', role: 'status' });
+      var bar = h('div', { class: 'step-bar', 'aria-hidden': 'true' }, [h('span')]);
+      var errEl = h('p', { class: 'error', role: 'alert', hidden: true });
+      var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add a task' });
+      panel.appendChild(h('h3', { text: 'Groundwork' }));
+      panel.appendChild(h('p', { class: 'hint', text: 'Things to do in the physical world before you cast. Tick a task when it is done. Text saves by itself after a pause.' }));
+      panel.appendChild(progress);
+      panel.appendChild(bar);
+      panel.appendChild(errEl);
+      panel.appendChild(listEl);
+      panel.appendChild(h('div', { class: 'row-actions' }, [addBtn]));
+
+      function fail(msg) { errEl.textContent = msg; errEl.hidden = false; }
+      function updateProgress() {
+        var done = tasks.filter(function (x) { return x.done_at; }).length;
+        progress.textContent = tasks.length ? done + ' of ' + tasks.length + ' tasks done' : '';
+        bar.firstChild.style.width = tasks.length ? Math.round(done * 100 / tasks.length) + '%' : '0%';
+        bar.hidden = !tasks.length;
+      }
+      function sorted() { tasks.sort(function (a, b) { return a.position - b.position; }); }
+
+      function taskCard(t, idx) {
+        var card = h('article', { class: 'card step-card' + (t.done_at ? ' done' : '') });
+        var tick = h('input', { type: 'checkbox', 'aria-label': 'Done' });
+        tick.checked = !!t.done_at;
+        var whenEl = h('span', { class: 'step-when', text: t.done_at ? 'Done ' + fmt(t.done_at) : '' });
+        var text = h('input', { type: 'text', class: 'step-title', maxlength: '300', value: t.text, 'aria-label': 'Task', autocomplete: 'off' });
+        var saved = h('span', { class: 'step-saved', role: 'status' });
+        var up = h('button', { class: 'btn-quiet', type: 'button', 'aria-label': 'Move task up', text: '↑' });
+        var down = h('button', { class: 'btn-quiet', type: 'button', 'aria-label': 'Move task down', text: '↓' });
+        var rm = h('button', { class: 'btn-quiet btn-delete', type: 'button', text: 'Remove' });
+        up.disabled = idx === 0; down.disabled = idx === tasks.length - 1;
+
+        tick.addEventListener('change', async function () {
+          var val = tick.checked ? new Date().toISOString() : null;
+          tick.disabled = true;
+          var r = await client.from('working_tasks').update({ done_at: val }).eq('id', t.id);
+          tick.disabled = false;
+          if (r.error) { tick.checked = !tick.checked; fail('Could not save the tick: ' + r.error.message); return; }
+          errEl.hidden = true;
+          t.done_at = val;
+          card.classList.toggle('done', !!val);
+          whenEl.textContent = val ? 'Done ' + fmt(val) : '';
+          updateProgress();
+        });
+
+        var timer = null, last = t.text;
+        async function saveText() {
+          clearTimeout(timer);
+          var v = text.value.trim();
+          if (!v) { text.value = last; v = last; }
+          if (v === last) return;
+          saved.textContent = 'Saving…';
+          var r = await client.from('working_tasks').update({ text: v }).eq('id', t.id);
+          if (r.error) { saved.textContent = 'Not saved'; fail('Could not save this task: ' + r.error.message); return; }
+          errEl.hidden = true;
+          last = v; t.text = v;
+          saved.textContent = 'Saved';
+          setTimeout(function () { if (saved.textContent === 'Saved') saved.textContent = ''; }, 2500);
+        }
+        text.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(saveText, 1200); });
+        text.addEventListener('change', saveText);
+        text.addEventListener('blur', saveText);
+
+        async function move(delta) {
+          var other = tasks[idx + delta];
+          if (!other) return;
+          up.disabled = down.disabled = true;
+          var a = t.position, b = other.position;
+          var r1 = await client.from('working_tasks').update({ position: b }).eq('id', t.id);
+          var r2 = r1.error ? r1 : await client.from('working_tasks').update({ position: a }).eq('id', other.id);
+          if (r1.error || r2.error) { fail('Could not move the task: ' + (r1.error || r2.error).message); paint(); return; }
+          errEl.hidden = true;
+          t.position = b; other.position = a; sorted(); paint();
+          var again = listEl.querySelectorAll('.step-card')[idx + delta];
+          var btn = again && again.querySelector(delta < 0 ? '[aria-label="Move task up"]' : '[aria-label="Move task down"]');
+          if (btn && !btn.disabled) btn.focus();
+        }
+        up.addEventListener('click', function () { move(-1); });
+        down.addEventListener('click', function () { move(1); });
+
+        var confirm = h('div', { class: 'confirm-inline', hidden: true });
+        var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
+        var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
+        confirm.appendChild(h('p', { text: 'Remove “' + t.text + '” from the list? This cannot be undone.' }));
+        confirm.appendChild(h('div', { class: 'row-actions' }, [go, no]));
+        rm.addEventListener('click', function () { confirm.hidden = false; rm.hidden = true; });
+        no.addEventListener('click', function () { confirm.hidden = true; rm.hidden = false; });
+        go.addEventListener('click', async function () {
+          go.disabled = true;
+          var r = await client.from('working_tasks').delete().eq('id', t.id);
+          if (r.error) { go.disabled = false; fail('Could not remove the task: ' + r.error.message); return; }
+          errEl.hidden = true;
+          tasks = tasks.filter(function (x) { return x.id !== t.id; });
+          paint();
+        });
+
+        card.appendChild(h('div', { class: 'step-top' }, [
+          h('label', { class: 'step-tick' }, [tick]),
+          text
+        ]));
+        card.appendChild(whenEl);
+        card.appendChild(h('div', { class: 'step-foot' }, [
+          h('div', { class: 'row-btns' }, [up, down, rm]), saved
+        ]));
+        card.appendChild(confirm);
+        return card;
+      }
+
+      function paint() {
+        clear(listEl);
+        if (!tasks.length) listEl.appendChild(h('p', { class: 'muted', text: 'No tasks yet. Add the first one below.' }));
+        tasks.forEach(function (t, i) { listEl.appendChild(taskCard(t, i)); });
+        updateProgress();
+      }
+
+      addBtn.addEventListener('click', async function () {
+        addBtn.disabled = true;
+        var pos = tasks.reduce(function (m, x) { return Math.max(m, x.position); }, 0) + 1;
+        var r = await client.from('working_tasks')
+          .insert({ working_id: w.id, position: pos, text: 'New task' }).select().single();
+        addBtn.disabled = false;
+        if (r.error || !r.data) { fail('Could not add a task: ' + (r.error ? r.error.message : 'no answer')); return; }
+        errEl.hidden = true;
+        tasks.push(r.data); sorted(); paint();
+        var cards = listEl.querySelectorAll('.step-card');
+        var inp = cards[cards.length - 1].querySelector('.step-title');
+        inp.focus(); inp.select();
+      });
+
+      (async function load() {
+        progress.textContent = 'Loading…';
+        var r = await client.from('working_tasks')
+          .select('id,position,text,done_at').eq('working_id', w.id).order('position');
+        if (r.error) { progress.textContent = ''; fail('Could not load the tasks: ' + r.error.message); return; }
+        tasks = r.data || []; sorted(); paint();
+      })();
+    }
+
+    // ----- Records: dated, collapsible notes, oldest first -----
+    function buildRecords(panel) {
+      var notes = [], openIds = {};
+      var listEl = h('div', { class: 'step-list' });
+      var errEl = h('p', { class: 'error', role: 'alert', hidden: true });
+      var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add a record' });
+      panel.appendChild(h('h3', { text: 'Records' }));
+      panel.appendChild(h('p', { class: 'hint', text: 'Dated notes on what happened or changed while casting, and later reflections. Tap a record to open or close it. Text saves by itself after a pause.' }));
+      panel.appendChild(errEl);
+      panel.appendChild(listEl);
+      panel.appendChild(h('div', { class: 'row-actions' }, [addBtn]));
+
+      function fail(msg) { errEl.textContent = msg; errEl.hidden = false; }
+      function sortN() {
+        notes.sort(function (a, b) {
+          return (new Date(a.noted_at) - new Date(b.noted_at)) || (a.id - b.id);
+        });
+      }
+      function heading(n) {
+        return 'Record dated ' + fmt(n.noted_at) + '.' + (n.title ? ' ' + n.title : '');
+      }
+
+      function noteCard(n) {
+        var isOpen = !!openIds[n.id];
+        var card = h('article', { class: 'card record-card' });
+        var label = h('span', { class: 'record-label', text: heading(n) });
+        var chev = h('span', { class: 'record-chev', 'aria-hidden': 'true', text: isOpen ? '▾' : '▸' });
+        var toggle = h('button', { class: 'record-toggle', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false' }, [label, chev]);
+        var bodyWrap = h('div', { class: 'record-body', hidden: !isOpen });
+
+        var title = h('input', { type: 'text', maxlength: '200', value: n.title || '', 'aria-label': 'Record title (optional)', placeholder: 'Title (optional)', autocomplete: 'off' });
+        var date = h('input', { type: 'datetime-local', 'aria-label': 'Record date and time', value: isoToLocal(n.noted_at) });
+        var text = h('textarea', { rows: '6', 'aria-label': 'Record', placeholder: 'What happened, or what did you notice?' }, [n.body || '']);
+        var saved = h('span', { class: 'step-saved', role: 'status' });
+        var rm = h('button', { class: 'btn-quiet btn-delete', type: 'button', text: 'Remove' });
+
+        toggle.addEventListener('click', function () {
+          var nowOpen = bodyWrap.hidden;
+          bodyWrap.hidden = !nowOpen;
+          openIds[n.id] = nowOpen;
+          toggle.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+          chev.textContent = nowOpen ? '▾' : '▸';
+        });
+
+        var timer = null, lastTitle = n.title || '', lastBody = n.body || '', lastAt = n.noted_at;
+        async function save() {
+          clearTimeout(timer);
+          var t = title.value.trim(), b = text.value;
+          var iso = localToIso(date.value);
+          if (!iso) { date.value = isoToLocal(lastAt); iso = lastAt; }
+          var sameAt = new Date(iso).getTime() === new Date(lastAt).getTime();
+          if (t === lastTitle && b === lastBody && sameAt) return;
+          saved.textContent = 'Saving…';
+          var r = await client.from('working_notes').update({ title: t, body: b, noted_at: iso }).eq('id', n.id);
+          if (r.error) { saved.textContent = 'Not saved'; fail('Could not save this record: ' + r.error.message); return; }
+          errEl.hidden = true;
+          lastTitle = t; lastBody = b; lastAt = iso;
+          n.title = t; n.body = b; n.noted_at = iso;
+          label.textContent = heading(n);
+          saved.textContent = 'Saved';
+          setTimeout(function () { if (saved.textContent === 'Saved') saved.textContent = ''; }, 2500);
+          if (!sameAt) { sortN(); paint(); }
+        }
+        [title, text].forEach(function (el) {
+          el.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(save, 1200); });
+          el.addEventListener('blur', save);
+        });
+        title.addEventListener('change', save);
+        date.addEventListener('change', save);
+
+        var confirm = h('div', { class: 'confirm-inline', hidden: true });
+        var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
+        var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
+        confirm.appendChild(h('p', { text: 'Remove this record and its text? This cannot be undone.' }));
+        confirm.appendChild(h('div', { class: 'row-actions' }, [go, no]));
+        rm.addEventListener('click', function () { confirm.hidden = false; rm.hidden = true; });
+        no.addEventListener('click', function () { confirm.hidden = true; rm.hidden = false; });
+        go.addEventListener('click', async function () {
+          go.disabled = true;
+          var r = await client.from('working_notes').delete().eq('id', n.id);
+          if (r.error) { go.disabled = false; fail('Could not remove the record: ' + r.error.message); return; }
+          errEl.hidden = true;
+          notes = notes.filter(function (x) { return x.id !== n.id; });
+          paint();
+        });
+
+        bodyWrap.appendChild(h('label', { text: 'Title' }));
+        bodyWrap.appendChild(title);
+        bodyWrap.appendChild(h('label', { text: 'Date and time' }));
+        bodyWrap.appendChild(date);
+        bodyWrap.appendChild(h('label', { text: 'Record' }));
+        bodyWrap.appendChild(text);
+        bodyWrap.appendChild(h('div', { class: 'step-foot' }, [h('div', { class: 'row-btns' }, [rm]), saved]));
+        bodyWrap.appendChild(confirm);
+        card.appendChild(toggle);
+        card.appendChild(bodyWrap);
+        return card;
+      }
+
+      function paint() {
+        clear(listEl);
+        if (!notes.length) listEl.appendChild(h('p', { class: 'muted', text: 'No records yet. Add the first one below.' }));
+        notes.forEach(function (n) { listEl.appendChild(noteCard(n)); });
+      }
+
+      addBtn.addEventListener('click', async function () {
+        addBtn.disabled = true;
+        var r = await client.from('working_notes')
+          .insert({ working_id: w.id, kind: 'record', noted_at: new Date().toISOString(), title: '', body: '' }).select().single();
+        addBtn.disabled = false;
+        if (r.error || !r.data) { fail('Could not add a record: ' + (r.error ? r.error.message : 'no answer')); return; }
+        errEl.hidden = true;
+        openIds[r.data.id] = true;
+        notes.push(r.data); sortN(); paint();
+        var card = listEl.querySelectorAll('.record-card');
+        var found = null;
+        notes.forEach(function (x, i) { if (x.id === r.data.id) found = card[i]; });
+        if (found) { found.scrollIntoView({ block: 'center' }); var t = found.querySelector('input[type=text]'); if (t) t.focus(); }
+      });
+
+      (async function load() {
+        var r = await client.from('working_notes')
+          .select('id,noted_at,title,body').eq('working_id', w.id);
+        if (r.error) { fail('Could not load the records: ' + r.error.message); return; }
+        notes = r.data || []; sortN(); paint();
       })();
     }
 
@@ -831,18 +1098,27 @@
       var refined = h('textarea', { id: 'w-refined', rows: '4' }, [w.refined_goal || '']);
       var craftNote = h('p', { class: 'muted', role: 'status' });
       var craftErr = h('p', { class: 'error', role: 'alert', hidden: true });
-      var craftSave = h('button', { class: 'btn-primary', type: 'button', text: 'Save' });
-      craftSave.addEventListener('click', async function () {
-        craftErr.hidden = true; craftNote.textContent = '';
+      craftNote.className = 'step-saved';
+      var craftTimer = null;
+      var craftLast = { need: need.value.trim() || null, ethics: ethics.value.trim() || null, refined_goal: refined.value.trim() || null };
+      async function saveCraft() {
+        clearTimeout(craftTimer);
         var fields = { need: need.value.trim() || null, ethics: ethics.value.trim() || null,
           refined_goal: refined.value.trim() || null };
-        craftSave.disabled = true;
+        if (fields.need === craftLast.need && fields.ethics === craftLast.ethics && fields.refined_goal === craftLast.refined_goal) return;
+        craftNote.textContent = 'Saving…';
         var r = await client.from('workings').update(fields).eq('id', w.id);
-        craftSave.disabled = false;
-        if (r.error) { craftErr.textContent = 'Could not save: ' + r.error.message; craftErr.hidden = false; return; }
+        if (r.error) { craftNote.textContent = 'Not saved'; craftErr.textContent = 'Could not save: ' + r.error.message; craftErr.hidden = false; return; }
+        craftErr.hidden = true;
+        craftLast = fields;
         Object.assign(w, fields);
         state.rows = null;
-        craftNote.textContent = 'Saved.';
+        craftNote.textContent = 'Saved';
+        setTimeout(function () { if (craftNote.textContent === 'Saved') craftNote.textContent = ''; }, 2500);
+      }
+      [need, ethics, refined].forEach(function (el) {
+        el.addEventListener('input', function () { craftNote.textContent = 'Unsaved…'; clearTimeout(craftTimer); craftTimer = setTimeout(saveCraft, 1200); });
+        el.addEventListener('blur', saveCraft);
       });
       var writing = h('div', { class: 'card' }, [
         h('label', { for: 'w-need', text: 'Need or desire' }),
@@ -851,7 +1127,7 @@
         h('p', { class: 'hint', text: 'Who could this affect? Is it fair, and is anyone’s consent involved?' }), ethics,
         h('label', { for: 'w-refined', text: 'Refined intention' }),
         h('p', { class: 'hint', text: 'State it clearly, in your own words.' }), refined,
-        h('div', { class: 'row-actions' }, [craftSave]), craftNote, craftErr
+        craftNote, craftErr
       ]);
 
       // Linked items

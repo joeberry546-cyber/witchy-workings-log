@@ -41,6 +41,9 @@
 
   if (window.Workings) window.Workings.init(client, $('workings-root'));
   if (window.Supplies) window.Supplies.init(client, $('supplies-root'));
+  if (window.Mechanisms) window.Mechanisms.init(client, $('mechanisms-root'));
+  if (window.CastingSteps) window.CastingSteps.init(client, $('steps-root'));
+  if (window.Settings) window.Settings.init(client, $('settings-root'));
 
   // ---------- Home links ----------
   function buildLinks() {
@@ -79,10 +82,15 @@
       $('section-title').textContent = s.title;
       $('section-blurb').textContent = s.blurb;
       document.title = s.title + ' · ' + APP_NAME;
-      var mod = key === 'workings' ? window.Workings : key === 'supplies' ? window.Supplies : null;
+      var mod = key === 'workings' ? window.Workings : key === 'supplies' ? window.Supplies
+        : key === 'mechanisms' ? window.Mechanisms : key === 'steps' ? window.CastingSteps
+        : key === 'settings' ? window.Settings : null;
       $('section-placeholder').hidden = !!mod;
       $('workings-root').hidden = key !== 'workings' || !mod;
       $('supplies-root').hidden = key !== 'supplies' || !mod;
+      $('mechanisms-root').hidden = key !== 'mechanisms' || !mod;
+      $('steps-root').hidden = key !== 'steps' || !mod;
+      $('settings-root').hidden = key !== 'settings' || !mod;
       if (mod) { var parts = location.hash.replace(/^#\/?/, '').split('/'); mod.show(parts[1] || '', parts[2] || ''); }
       showOnly('section');
     } else {

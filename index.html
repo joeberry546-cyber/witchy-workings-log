@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1F3B2C">
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem("workings-theme");
+    if (t === "dark-academia" || t === "herbarium") {
+      document.documentElement.setAttribute("data-theme", t);
+      document.querySelector("meta[name=theme-color]").setAttribute("content", t === "dark-academia" ? "#120E0B" : "#1F3B2C");
+    }
+  } catch (e) { /* storage unavailable: keep the default theme */ }
+})();
+</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Alyssa’s Witchy Workings</title>
@@ -84,6 +95,9 @@
       </div>
       <div id="workings-root" hidden></div>
       <div id="supplies-root" hidden></div>
+      <div id="mechanisms-root" hidden></div>
+      <div id="steps-root" hidden></div>
+      <div id="settings-root" hidden></div>
     </section>
 
     <p id="boot-error" class="error center" role="alert" hidden></p>
@@ -95,6 +109,7 @@
 <script src="config.js"></script>
 <script src="workings.js"></script>
 <script src="supplies.js"></script>
+<script src="manage.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
