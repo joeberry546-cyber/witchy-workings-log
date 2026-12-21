@@ -1,5 +1,5 @@
 // Alyssa's Witchy Workings: the management sections.
-// Mechanisms (how a spell works), Casting steps (the default checklist for new workings)
+// Mechanisms (how a spell works), Supply types, Casting steps (the default checklist for new workings)
 // and Settings (the theme picker).
 (function () {
   'use strict';
@@ -180,6 +180,176 @@
     })();
   }
 
+  // ---------- Supply types and their forms ----------
+  var sty = { root: null, view: 0, showInactive: false, open: {} };
+
+  function renderTypes(token) {
+    var root = sty.root;
+    clear(root);
+    var types = [], forms = [], supplies = [];
+    var errEl = h('p', { class: 'error', role: 'alert', hidden: true });
+    var msg = h('p', { class: 'muted', role: 'status' });
+    var listEl = h('div', { class: 'step-list' });
+    var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add a type' });
+    var tog = h('button', { class: 'toggle', type: 'button', 'aria-pressed': String(sty.showInactive), text: 'Show inactive' });
+    tog.addEventListener('click', function () {
+      sty.showInactive = !sty.showInactive;
+      tog.setAttribute('aria-pressed', String(sty.showInactive));
+      paint();
+    });
+
+    root.appendChild(h('p', null, [h('a', { class: 'btn-quiet', href: '#/', text: '← Back to home' })]));
+    root.appendChild(h('div', { class: 'list-head' }, [h('h2', { text: 'Supply types' }), addBtn]));
+    root.appendChild(h('p', { class: 'hint', text: 'Types for your materials, and the forms each one comes in. Changes save by themselves. A type or form that a supply uses can’t be removed; mark it inactive and it leaves the dropdowns.' }));
+    root.appendChild(h('div', { class: 'filter-row' }, [tog]));
+    root.appendChild(errEl);
+    root.appendChild(msg);
+    root.appendChild(listEl);
+
+    function fail(text) { errEl.textContent = text; errEl.hidden = false; }
+    function order(list) { list.sort(function (a, b) { return (a.sort_order - b.sort_order) || (a.id - b.id); }); }
+    function friendly(err, what) {
+      if (err.code === '23505') return 'You already have a ' + what + ' with that name.';
+      if (err.code === '23503') return 'A supply uses this ' + what + ', so it can’t be removed. Mark it inactive instead.';
+      return err.message;
+    }
+
+    // The controls shared by a type and a form
+    function controls(table, what, r, siblings, idx, list) {
+      var name = h('input', { type: 'text', class: 'step-title', maxlength: '100', value: r.name, 'aria-label': 'Name of this ' + what, autocomplete: 'off' });
+      var active = h('input', { type: 'checkbox', 'aria-label': 'Active' });
+      active.checked = !!r.active;
+      var saved = h('span', { class: 'step-saved', role: 'status' });
+      var up = h('button', { class: 'btn-quiet', type: 'button', 'aria-label': 'Move up', text: '↑' });
+      var down = h('button', { class: 'btn-quiet', type: 'button', 'aria-label': 'Move down', text: '↓' });
+      var rm = h('button', { class: 'btn-quiet btn-delete', type: 'button', text: 'Remove' });
+      up.disabled = idx === 0; down.disabled = idx === siblings.length - 1;
+
+      active.addEventListener('change', async function () {
+        active.disabled = true;
+        var res = await client.from(table).update({ active: active.checked }).eq('id', r.id);
+        active.disabled = false;
+        if (res.error) { active.checked = !active.checked; fail('Could not save: ' + res.error.message); return; }
+        errEl.hidden = true;
+        r.active = active.checked;
+        paint();
+      });
+
+      var timer = null, last = r.name;
+      async function saveName() {
+        clearTimeout(timer);
+        var v = name.value.trim();
+        if (!v) { name.value = last; v = last; }
+        if (v === last) { saved.textContent = ''; return; }
+        saved.textContent = 'Saving…';
+        var res = await client.from(table).update({ name: v }).eq('id', r.id);
+        if (res.error) { saved.textContent = 'Not saved'; fail(friendly(res.error, what)); return; }
+        errEl.hidden = true;
+        last = v; r.name = v;
+        saved.textContent = 'Saved';
+      }
+      name.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(saveName, 1200); });
+      name.addEventListener('change', saveName);
+      name.addEventListener('blur', saveName);
+
+      async function move(delta) {
+        var other = siblings[idx + delta];
+        if (!other) return;
+        up.disabled = down.disabled = true;
+        var a = r.sort_order, b = other.sort_order;
+        var r1 = await client.from(table).update({ sort_order: b }).eq('id', r.id);
+        var r2 = r1.error ? r1 : await client.from(table).update({ sort_order: a }).eq('id', other.id);
+        if (r2.error) { fail('Could not move it: ' + r2.error.message); paint(); return; }
+        errEl.hidden = true;
+        r.sort_order = b; other.sort_order = a; order(list); paint();
+      }
+      up.addEventListener('click', function () { move(-1); });
+      down.addEventListener('click', function () { move(1); });
+
+      var confirm = h('div', { class: 'confirm-inline', hidden: true });
+      var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
+      var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
+      confirm.appendChild(h('p', { text: 'Remove “' + r.name + '”' + (what === 'type' ? ' and its forms' : '') + '? This cannot be undone.' }));
+      confirm.appendChild(h('div', { class: 'row-actions' }, [go, no]));
+      rm.addEventListener('click', function () { confirm.hidden = false; rm.hidden = true; });
+      no.addEventListener('click', function () { confirm.hidden = true; rm.hidden = false; });
+      go.addEventListener('click', async function () {
+        go.disabled = true;
+        var res = await client.from(table).delete().eq('id', r.id);
+        if (res.error) { go.disabled = false; confirm.hidden = true; rm.hidden = false; fail(friendly(res.error, what)); return; }
+        errEl.hidden = true;
+        list.splice(list.indexOf(r), 1);
+        paint();
+      });
+
+      var used = supplies.filter(function (s) { return s[what + '_id'] === r.id; }).length;
+      return [
+        h('div', { class: 'step-top' }, [h('label', { class: 'step-tick', title: 'Active' }, [active]), name]),
+        h('span', { class: 'step-when', text: (r.active ? 'Active' : 'Inactive: hidden from the dropdowns') +
+          ' · ' + (used ? 'used by ' + used + (used === 1 ? ' supply' : ' supplies') : 'not used yet') }),
+        h('div', { class: 'step-foot' }, [h('div', { class: 'row-btns' }, [up, down, rm]), saved]),
+        confirm
+      ];
+    }
+
+    async function add(table, what, btn, extra, list) {
+      btn.disabled = true;
+      var siblings = list.filter(function (x) { return x.type_id === extra.type_id; });
+      var pos = siblings.reduce(function (m, x) { return Math.max(m, x.sort_order); }, 0) + 1;
+      var row = Object.assign({ name: 'New ' + what, sort_order: pos, active: true }, extra);
+      var res = await client.from(table).insert(row).select().single();
+      btn.disabled = false;
+      if (res.error || !res.data) {
+        fail(res.error ? (res.error.code === '23505' ? 'There is already a ' + what + ' called “New ' + what + '”. Rename it first.' : res.error.message) : 'No answer.');
+        return;
+      }
+      errEl.hidden = true;
+      list.push(res.data); order(list); paint();
+      var inp = listEl.querySelector('[data-row="' + what + res.data.id + '"] input[type=text]');
+      if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); inp.select(); }
+    }
+
+    function shown(x) { return x.active || sty.showInactive; }
+
+    function paint() {
+      clear(listEl);
+      var visible = types.filter(shown);
+      if (!types.length) msg.textContent = 'No types yet. Add the first one.';
+      else if (!visible.length) msg.textContent = 'Nothing to show. Turn on Show inactive.';
+      else msg.textContent = '';
+      visible.forEach(function (t, i) {
+        var card = h('article', { class: 'card step-card' + (t.active ? '' : ' done'), 'data-row': 'type' + t.id }, controls('supply_types', 'type', t, visible, i, types));
+        var own = forms.filter(function (f) { return f.type_id === t.id && shown(f); });
+        var addForm = h('button', { class: 'btn-quiet', type: 'button', text: 'Add a form' });
+        addForm.addEventListener('click', function () { add('supply_forms', 'form', addForm, { type_id: t.id }, forms); });
+        var det = h('details', { class: 'forms-fold', open: !!sty.open[t.id] }, [
+          h('summary', { text: 'Forms (' + own.length + ')' })
+        ].concat(own.map(function (f, j) {
+          return h('div', { class: 'form-row' + (f.active ? '' : ' done'), 'data-row': 'form' + f.id }, controls('supply_forms', 'form', f, own, j, forms));
+        })).concat([addForm]));
+        det.addEventListener('toggle', function () { sty.open[t.id] = det.open; });
+        card.appendChild(det);
+        listEl.appendChild(card);
+      });
+    }
+
+    addBtn.addEventListener('click', function () { add('supply_types', 'type', addBtn, {}, types); });
+
+    (async function load() {
+      msg.textContent = 'Loading…';
+      var all = await Promise.all([
+        client.from('supply_types').select('id,name,sort_order,active').order('sort_order'),
+        client.from('supply_forms').select('id,type_id,name,sort_order,active').order('sort_order'),
+        client.from('supplies').select('type_id,form_id')
+      ]);
+      if (token !== sty.view) return;
+      var bad = all.filter(function (x) { return x.error; })[0];
+      if (bad) { msg.textContent = ''; fail('Could not load the supply types: ' + bad.error.message); return; }
+      types = all[0].data || []; forms = all[1].data || []; supplies = all[2].data || [];
+      order(types); order(forms); paint();
+    })();
+  }
+
   // ---------- Casting steps (the template) ----------
   var stp = { root: null, view: 0 };
   var ORIGINAL_STEPS = ['Set up the space', 'Purify materials, space and self', 'Dedicate the space', 'State the purpose',
@@ -333,7 +503,10 @@
   // ---------- Settings (theme picker) ----------
   var THEMES = [
     { key: 'herbarium', name: 'Herbarium', blurb: 'The default: ivory pages, pine green and gold.', colors: ['#F4EEDD', '#FBF7EA', '#1F3B2C', '#7C8A5C', '#2C6664', '#B8912F'] },
-    { key: 'dark-academia', name: 'Dark academia', blurb: 'Espresso and leather with parchment text, brass and oxblood. Easy on the eyes by candlelight.', colors: ['#1E1814', '#2A211B', '#7A2F36', '#C9A24E', '#3E8A86', '#E6D8BE'] }
+    { key: 'dark-academia', name: 'Dark academia', blurb: 'Espresso and leather with parchment text, brass and oxblood. Easy on the eyes by candlelight.', colors: ['#1E1814', '#2A211B', '#7A2F36', '#C9A24E', '#3E8A86', '#E6D8BE'] },
+    { key: 'dark-forest', name: 'Dark forest', blurb: 'Deep greens with soft blush and muted gold.', colors: ['#121A13', '#0F2A1F', '#3F4F3A', '#C48A8F', '#B08A4E', '#E8E0D6'] },
+    { key: 'midnight-magic', name: 'Midnight magic', blurb: 'Moonlit blues with lavender, pale glow green and warm gold.', colors: ['#071742', '#142D4D', '#25468D', '#C9A2D5', '#B4E4B7', '#D5A25E'] },
+    { key: 'rose-court', name: 'Rose Court', blurb: 'Satin pinks and pastels with deep rose and gold.', colors: ['#FBEAEE', '#F3C3CF', '#E4D6F2', '#D3E5F5', '#B8924A', '#96365A'] }
   ];
   var settings = { root: null };
 
@@ -343,7 +516,7 @@
   function applyTheme(key) {
     document.documentElement.setAttribute('data-theme', key);
     var meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.setAttribute('content', key === 'dark-academia' ? '#120E0B' : '#1F3B2C');
+    if (meta) meta.setAttribute('content', ({ 'herbarium': '#1F3B2C', 'dark-academia': '#120E0B', 'dark-forest': '#0F2A1F', 'midnight-magic': '#142D4D', 'rose-court': '#F3C3CF' })[key] || '#1F3B2C');
     try { localStorage.setItem('workings-theme', key); return true; } catch (e) { return false; }
   }
 
@@ -384,6 +557,10 @@
   window.Mechanisms = {
     init: function (c, el) { client = c; mech.root = el; },
     show: function () { mech.view += 1; renderMechanisms(mech.view); }
+  };
+  window.SupplyTypes = {
+    init: function (c, el) { client = c; sty.root = el; },
+    show: function () { sty.view += 1; renderTypes(sty.view); }
   };
   window.CastingSteps = {
     init: function (c, el) { client = c; stp.root = el; },

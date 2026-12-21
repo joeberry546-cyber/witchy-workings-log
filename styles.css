@@ -582,3 +582,135 @@ html[data-theme="dark-academia"] {
 .theme-option strong { display: block; color: var(--heading); font-size: 1.1rem; }
 .theme-option .swatches { display: flex; gap: 6px; margin-top: 8px; }
 .theme-option .swatches span { width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(128,128,128,0.45); }
+
+/* Themes: Dark forest, Midnight magic and Rose Court. */
+html[data-theme="dark-forest"] {
+  --page-bg: #121A13;
+  --surface: #0F2A1F;
+  --line: #2C3F2E;
+  --text: #E8E0D6;
+  --text-soft: #BDB5A6;
+  --ink: #E8E0D6;
+  --ink-soft: #BDB5A6;
+  --pine: #B08A4E;
+  --pine-deep: #0B120C;
+  --moss: #8A9A7A;
+  --moss-soft: #3F4F3A;
+  --ivory: #E8E0D6;
+  --ivory-dim: #2C3F2E;
+  --paper: #0F2A1F;
+  --rose: #C48A8F;
+  --rose-deep: #D9A9AD;
+  --teal: #8DB89A;
+  --gold: #B08A4E;
+  --shadow: rgba(0, 0, 0, 0.45);
+  --heading: #B08A4E;
+  --accent: #3F4F3A;
+  --accent-text: #E8E0D6;
+  --header-bg: #0F2A1F;
+  --header-text: #E8E0D6;
+  --sparkle: #B08A4E;
+  --mark-a: #E8E0D6;
+  --mark-knot: #8A9A7A;
+  --field-bg: #121A13;
+  --warn-bg: #3A2628;
+  --on-gold: #121A13;
+  --danger: #7A3038;
+  --on-danger: #F4E9DF;
+  --link: #8DB89A;
+  --danger-text: #E5A9AE;
+  color-scheme: dark;
+}
+html[data-theme="midnight-magic"] {
+  --page-bg: #071742;
+  --surface: #142D4D;
+  --line: #23406E;
+  --text: #E9E7F7;
+  --text-soft: #B7BEE4;
+  --ink: #E9E7F7;
+  --ink-soft: #B7BEE4;
+  --pine: #C9A2D5;
+  --pine-deep: #050F2C;
+  --moss: #7B86D5;
+  --moss-soft: #25468D;
+  --ivory: #E9E7F7;
+  --ivory-dim: #23406E;
+  --paper: #142D4D;
+  --rose: #7B86D5;
+  --rose-deep: #B9BFF0;
+  --teal: #B4E4B7;
+  --gold: #D5A25E;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --heading: #C9A2D5;
+  --accent: #25468D;
+  --accent-text: #E9E7F7;
+  --header-bg: #142D4D;
+  --header-text: #E9E7F7;
+  --sparkle: #D5A25E;
+  --mark-a: #E9E7F7;
+  --mark-knot: #7B86D5;
+  --field-bg: #071742;
+  --warn-bg: #3D2547;
+  --on-gold: #071742;
+  --danger: #8A3552;
+  --on-danger: #F6E9F2;
+  --link: #B4E4B7;
+  --danger-text: #F0AFC3;
+  color-scheme: dark;
+}
+html[data-theme="rose-court"] {
+  --page-bg: #FBEAEE;
+  --surface: #FFF8F6;
+  --line: #F6D8E0;
+  --text: #5A3040;
+  --text-soft: #7A4C5E;
+  --ink: #5A3040;
+  --ink-soft: #7A4C5E;
+  --pine: #96365A;
+  --pine-deep: #4E2234;
+  --moss: #B9778F;
+  --moss-soft: #E5B8C4;
+  --ivory: #FFF8F6;
+  --ivory-dim: #F6D8E0;
+  --paper: #FFF8F6;
+  --rose: #EDB1C1;
+  --rose-deep: #A84C70;
+  --teal: #74508F;
+  --gold: #B8924A;
+  --shadow: rgba(122, 48, 80, 0.16);
+  --heading: #96365A;
+  --accent: #96365A;
+  --accent-text: #FFF8F6;
+  --header-bg: #F3C3CF;
+  --header-text: #96365A;
+  --sparkle: #B8924A;
+  --mark-a: #96365A;
+  --mark-knot: #B9778F;
+  --field-bg: #FFFFFF;
+  --warn-bg: #F9D9DF;
+  --on-gold: #3D1A29;
+  --danger: #8A2440;
+  --on-danger: #FFF8F6;
+  --link: #74508F;
+  --danger-text: #8A2440;
+  color-scheme: light;
+}
+html[data-theme="midnight-magic"] .badge-cast { color: var(--pine-deep); }
+html[data-theme="dark-forest"] .badge-cast { color: var(--pine-deep); }
+html[data-theme="rose-court"] .slim-header, html[data-theme="rose-court"] .tabbar { background: linear-gradient(110deg, #F3C3CF, #FDEAEE 45%, #EDB1C1); }
+html[data-theme="rose-court"] .slim-header { border-bottom: 2px solid var(--gold); }
+html[data-theme="rose-court"] .slim-header * { border-color: rgba(150, 54, 90, 0.4); }
+html[data-theme="rose-court"] .btn-primary,
+html[data-theme="rose-court"] .toggle[aria-pressed="true"] { background: linear-gradient(110deg, #96365A, #B05678 45%, #8E3054); }
+
+/* ---------- Supply types ---------- */
+.filter-row select {
+  flex: 1 1 140px; min-width: 0; font: inherit; font-size: 16px; padding: 10px; min-height: 46px;
+  border: 1px solid var(--moss); border-radius: 10px; background: var(--field-bg); color: var(--text);
+}
+.type-head { font-family: var(--font-display); font-size: 1.15rem; color: var(--heading); margin: 16px 0 8px; }
+.forms-fold { margin-top: 12px; border-top: 1px solid var(--line); }
+.forms-fold > summary { cursor: pointer; font-weight: 600; min-height: 46px; display: flex; align-items: center; }
+.form-row { padding: 8px 0 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.form-row.done { opacity: 0.8; }
+

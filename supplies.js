@@ -3,7 +3,7 @@
   'use strict';
 
   var client = null, root = null, view = 0;
-  var state = { rows: null, tools: true, materials: true, inactive: false, owned: false, q: '' };
+  var state = { rows: null, types: [], forms: [], tools: true, materials: true, inactive: false, owned: false, q: '', type: '', form: '' };
 
   function h(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -23,8 +23,24 @@
   }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 
+  function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
+  function formsOf(typeId) { return state.forms.filter(function (f) { return f.type_id === typeId; }); }
+  // "Gem · Tumbled", "Candle", or nothing
+  function typeLabel(row) {
+    var t = byId(state.types, row.type_id), f = byId(state.forms, row.form_id);
+    return t ? t.name + (f ? ' · ' + f.name : '') : '';
+  }
+  // Retired choices are offered only to a supply that already has them
+  function options(list, current, blank) {
+    return [h('option', { value: '', text: blank })].concat(list.filter(function (x) {
+      return x.active || x.id === current;
+    }).map(function (x) {
+      return h('option', { value: String(x.id), text: x.name + (x.active ? '' : ' (retired)'), selected: x.id === current });
+    }));
+  }
+
   function friendly(err) {
-    if (err.code === '23505') return 'You already have a supply with that name.';
+    if (err.code === '23505') return 'You already have a supply with that name, type and form.';
     if (err.code === '23503') return 'This supply is used by a working, so it can’t be deleted. Mark it inactive instead and it will stay out of your pickers.';
     if (err.code === '23514') return 'Check the quantity: it must be a whole number, zero or more.';
     return err.message;
@@ -41,6 +57,22 @@
       h('option', { value: 'tool', text: 'Tool', selected: r.kind === 'tool' }),
       h('option', { value: 'material', text: 'Material', selected: r.kind === 'material' })
     ]);
+    var type = h('select', { id: uid + '-type' }, options(state.types, r.type_id, 'No type'));
+    var form = h('select', { id: uid + '-form' });
+    var typeWrap = h('div', null, [h('label', { for: uid + '-type', text: 'Type (optional)' }), type]);
+    var formWrap = h('div', null, [h('label', { for: uid + '-form', text: 'Form (optional)' }), form]);
+    function fillForms(current) {
+      var list = type.value ? formsOf(Number(type.value)) : [];
+      var opts = options(list, current, 'No form');
+      clear(form);
+      opts.forEach(function (o) { form.appendChild(o); });
+      formWrap.hidden = opts.length < 2;
+    }
+    function showType() { typeWrap.hidden = kind.value !== 'material'; if (typeWrap.hidden) { type.value = ''; fillForms(null); } }
+    fillForms(r.form_id);
+    type.addEventListener('change', function () { fillForms(null); });
+    kind.addEventListener('change', showType);
+    showType();
     var desc = h('textarea', { id: uid + '-desc', rows: '3' }, [r.description || '']);
     var qty = h('input', { id: uid + '-qty', type: 'number', min: '0', step: '1', inputmode: 'numeric',
       value: r.quantity == null ? '' : String(r.quantity), placeholder: 'Leave blank if you do not count it' });
@@ -57,7 +89,8 @@
       if (!n) { fail('Please give the supply a name.'); return; }
       var q = qty.value.trim();
       if (q !== '' && !/^\d+$/.test(q)) { fail('The quantity must be a whole number, zero or more.'); return; }
-      var payload = { name: n, kind: kind.value, description: desc.value.trim() || null,
+      var payload = { name: n, kind: kind.value,
+        type_id: type.value ? Number(type.value) : null, form_id: form.value ? Number(form.value) : null, description: desc.value.trim() || null,
         quantity: q === '' ? null : parseInt(q, 10), possessed: have.checked, active: active.checked };
       saveBtn.disabled = true;
       var res = isNew ? await client.from('supplies').insert(payload)
@@ -96,6 +129,7 @@
     return h('form', { class: 'supply-form' }, [
       h('label', { for: uid + '-name', text: 'Name' }), name,
       h('label', { for: uid + '-kind', text: 'Kind' }), kind,
+      typeWrap, formWrap,
       h('label', { for: uid + '-desc', text: 'Description (optional)' }), desc,
       h('label', { for: uid + '-qty', text: 'Quantity (optional)' }), qty,
       h('label', { class: 'check-row' }, [have, h('span', { text: 'I have this' })]),
@@ -134,12 +168,35 @@
       autocomplete: 'off', value: state.q });
     search.addEventListener('input', function () { state.q = search.value; paint(); });
 
+    var typeSel = h('select', { 'aria-label': 'Filter by type' });
+    var formSel = h('select', { 'aria-label': 'Filter by form' });
+    typeSel.addEventListener('change', function () { state.type = typeSel.value; state.form = ''; paintFilters(); paint(); });
+    formSel.addEventListener('change', function () { state.form = formSel.value; paint(); });
+    function fill(sel, first, list, current) {
+      clear(sel);
+      [first].concat(list).forEach(function (o) {
+        sel.appendChild(h('option', { value: o[0], text: o[1], selected: o[0] === current }));
+      });
+    }
+    function paintFilters() {
+      function used(key) { return function (x) { return x.active || (state.rows || []).some(function (r) { return r[key] === x.id; }); }; }
+      function pair(x) { return [String(x.id), x.name]; }
+      if (state.type && state.type !== 'none' && !byId(state.types, Number(state.type))) state.type = '';
+      fill(typeSel, ['', 'All types'], state.types.filter(used('type_id')).map(pair).concat([['none', 'No type']]), state.type);
+      var forms = formsOf(Number(state.type)).filter(used('form_id'));
+      if (!forms.some(function (f) { return String(f.id) === state.form; })) state.form = '';
+      fill(formSel, ['', 'All forms'], forms.map(pair), state.form);
+      formSel.hidden = !forms.length;
+    }
+    paintFilters();
+
     root.appendChild(h('div', { class: 'list-head' }, [h('h2', { text: 'Supplies' }), newBtn]));
     root.appendChild(newPanel);
     root.appendChild(h('div', { class: 'filter-row' }, [
       toggle('Tools', 'tools'), toggle('Materials', 'materials'),
       toggle('Only what I have', 'owned'), toggle('Show inactive', 'inactive')
     ]));
+    root.appendChild(h('div', { class: 'filter-row' }, [typeSel, formSel]));
     root.appendChild(h('div', { class: 'filter-row' }, [search]));
     root.appendChild(flash);
     root.appendChild(msg);
@@ -159,7 +216,7 @@
 
     function card(row) {
       var d = h('details', { class: 'item-card' });
-      var tags = [h('span', { class: 'type-tag', text: row.kind === 'tool' ? 'Tool' : 'Material' })];
+      var tags = [h('span', { class: 'type-tag', text: typeLabel(row) || (row.kind === 'tool' ? 'Tool' : 'Material') })];
       if (!row.possessed) tags.push(h('span', { class: 'type-tag tag-warn', text: 'Not owned' }));
       if (!row.active) tags.push(h('span', { class: 'type-tag tag-dim', text: 'Inactive' }));
       d.appendChild(h('summary', null, [
@@ -187,26 +244,46 @@
         if (r.kind === 'material' && !state.materials) return false;
         if (!state.inactive && !r.active) return false;
         if (state.owned && !r.possessed) return false;
+        if (state.type === 'none' && (r.kind !== 'material' || r.type_id != null)) return false;
+        if (state.type && state.type !== 'none' && r.type_id !== Number(state.type)) return false;
+        if (state.form && r.form_id !== Number(state.form)) return false;
         return !q || r.name.toLowerCase().indexOf(q) !== -1;
       });
       if (!state.tools && !state.materials) msg.textContent = 'Turn on Tools or Materials to see your supplies.';
       else if (!state.rows.length) msg.textContent = 'No supplies yet. Tap New supply to add your first.';
       else if (!shown.length) msg.textContent = 'Nothing matches. Inactive supplies are hidden unless you turn on Show inactive.';
       else msg.textContent = '';
-      [['tool', 'Tools'], ['material', 'Materials']].forEach(function (g) {
-        var rows = shown.filter(function (r) { return r.kind === g[0]; });
-        if (!rows.length) return;
-        listEl.appendChild(h('h3', { class: 'group-head', text: g[1] + ' (' + rows.length + ')' }));
+      function add(tag, cls, title, rows) {
+        listEl.appendChild(h(tag, { class: cls, text: title + ' (' + rows.length + ')' }));
+        if (tag === 'h3' && title === 'Materials') return;
         listEl.appendChild(h('div', { class: 'item-list' }, rows.map(card)));
+      }
+      var tools = shown.filter(function (r) { return r.kind === 'tool'; });
+      var mats = shown.filter(function (r) { return r.kind === 'material'; });
+      if (tools.length) add('h3', 'group-head', 'Tools', tools);
+      if (!mats.length) return;
+      add('h3', 'group-head', 'Materials', mats);
+      state.types.concat([{ id: null, name: 'No type' }]).forEach(function (t) {
+        var rows = mats.filter(function (r) { return r.type_id === t.id; });
+        rows.sort(function (a, b) { return a.name.localeCompare(b.name) || typeLabel(a).localeCompare(typeLabel(b)); });
+        if (rows.length) add('h4', 'type-head', t.name, rows);
       });
     }
 
     async function load() {
-      var res = await client.from('supplies')
-        .select('id,name,kind,description,active,possessed,quantity').order('name');
+      var all = await Promise.all([
+        client.from('supplies').select('id,name,kind,type_id,form_id,description,active,possessed,quantity').order('name'),
+        client.from('supply_types').select('id,name,active,sort_order').order('sort_order'),
+        client.from('supply_forms').select('id,type_id,name,active,sort_order').order('sort_order')
+      ]);
       if (token !== view) return;
+      var res = all[0], bad = all.filter(function (x) { return x.error; })[0];
+      if (bad) res = bad;
       if (res.error) { msg.textContent = ''; root.appendChild(h('p', { class: 'error', role: 'alert', text: 'Could not load your supplies: ' + res.error.message })); return; }
       state.rows = res.data || [];
+      state.types = all[1].data || [];
+      state.forms = all[2].data || [];
+      paintFilters();
       paint();
     }
 

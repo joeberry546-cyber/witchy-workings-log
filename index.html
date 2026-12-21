@@ -9,9 +9,10 @@
 (function () {
   try {
     var t = localStorage.getItem("workings-theme");
-    if (t === "dark-academia" || t === "herbarium") {
+    var bars = { 'herbarium': '#1F3B2C', 'dark-academia': '#120E0B', 'dark-forest': '#0F2A1F', 'midnight-magic': '#142D4D', 'rose-court': '#F3C3CF' };
+    if (t && bars.hasOwnProperty(t)) {
       document.documentElement.setAttribute("data-theme", t);
-      document.querySelector("meta[name=theme-color]").setAttribute("content", t === "dark-academia" ? "#120E0B" : "#1F3B2C");
+      document.querySelector("meta[name=theme-color]").setAttribute("content", bars[t]);
     }
   } catch (e) { /* storage unavailable: keep the default theme */ }
 })();
@@ -96,6 +97,7 @@
       <div id="workings-root" hidden></div>
       <div id="supplies-root" hidden></div>
       <div id="mechanisms-root" hidden></div>
+      <div id="supplytypes-root" hidden></div>
       <div id="steps-root" hidden></div>
       <div id="settings-root" hidden></div>
     </section>

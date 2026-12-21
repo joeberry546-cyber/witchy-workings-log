@@ -846,7 +846,12 @@
     // ----- Materials and tools -----
     var materialsPaint, craftRepaint;
     function buildMaterials(panel) {
-      var wsRows = [];
+      var wsRows = [], types = [], forms = [];
+      function typeLabel(s) {
+        var t = types.filter(function (x) { return x.id === s.type_id; })[0];
+        var f = forms.filter(function (x) { return x.id === s.form_id; })[0];
+        return t ? t.name + (f ? ' · ' + f.name : '') : '';
+      }
       var msg = h('p', { class: 'muted', role: 'status', text: 'Loading…' });
       var errBox = h('p', { class: 'error', role: 'alert', hidden: true });
       var matEl = h('div'), toolEl = h('div');
@@ -859,11 +864,18 @@
 
       async function loadWS() {
         var r = await client.from('working_supplies')
-          .select('id,supply_id,name,kind,gathered_at,supply:supplies(id,name,kind,description,quantity,possessed)')
+          .select('id,supply_id,name,kind,gathered_at,supply:supplies(id,name,kind,type_id,form_id,description,quantity,possessed)')
           .eq('working_id', w.id);
+        var lists = await Promise.all([
+          client.from('supply_types').select('id,name,active,sort_order').order('sort_order'),
+          client.from('supply_forms').select('id,type_id,name')
+        ]);
         if (token !== view) return;
         if (r.error) { oops('Could not load the supplies for this working: ' + r.error.message); return; }
         wsRows = r.data || [];
+        types = lists[0].data || [];
+        forms = lists[1].data || [];
+        fillTypes();
         paint();
       }
 
@@ -901,6 +913,7 @@
         var sup = ws.supply;
         var name = typed ? ws.name : sup.name;
         var tags = [];
+        if (!typed && typeLabel(sup)) tags.push(h('span', { class: 'type-tag', text: typeLabel(sup) }));
         if (typed) tags.push(h('span', { class: 'type-tag tag-dim', text: 'Not in my supplies' }));
         else if (!sup.possessed) tags.push(h('span', { class: 'type-tag tag-warn', text: 'Not owned' }));
         if (!typed && sup.quantity != null) tags.push(h('span', { class: 'qty', text: '× ' + sup.quantity + ' on hand' }));
@@ -1012,6 +1025,17 @@
         h('option', { value: 'material', text: 'Materials only' }),
         h('option', { value: 'tool', text: 'Tools only' })
       ]);
+      var pType = h('select', { 'aria-label': 'Filter by type' });
+      function fillTypes() {
+        var current = pType.value;
+        clear(pType);
+        pType.appendChild(h('option', { value: '', text: 'All types' }));
+        types.filter(function (t) { return t.active; }).forEach(function (t) {
+          pType.appendChild(h('option', { value: String(t.id), text: t.name }));
+        });
+        pType.value = current;
+      }
+      fillTypes();
       var pMsg = h('p', { class: 'muted', role: 'status' });
       var pResults = h('div', { class: 'pick-results' });
       var pDone = h('button', { class: 'btn-quiet', type: 'button', text: 'Done' });
@@ -1035,7 +1059,7 @@
         await loadWS();
       });
 
-      picker.appendChild(h('div', { class: 'filter-row' }, [pSearch, pKind]));
+      picker.appendChild(h('div', { class: 'filter-row' }, [pSearch, pKind, pType]));
       picker.appendChild(pMsg);
       picker.appendChild(pResults);
       picker.appendChild(h('h4', { class: 'typed-head', text: 'Not in my supplies' }));
@@ -1049,10 +1073,11 @@
       async function runSearch() {
         var mine = ++seq;
         pMsg.textContent = 'Searching…';
-        var q = client.from('supplies').select('id,name,kind,description,quantity,possessed').eq('active', true).order('name').limit(40);
+        var q = client.from('supplies').select('id,name,kind,type_id,form_id,description,quantity,possessed').eq('active', true).order('name').limit(40);
         var text = pSearch.value.trim().replace(/[\\%_]/g, '\\$&');
         if (text) q = q.ilike('name', '%' + text + '%');
         if (pKind.value) q = q.eq('kind', pKind.value);
+        if (pType.value && !pType.hidden) q = q.eq('type_id', Number(pType.value));
         var r = await q;
         if (mine !== seq || token !== view) return;
         clear(pResults);
@@ -1064,7 +1089,7 @@
         rows.forEach(function (s) {
           var b = h('button', { class: 'pick-row', type: 'button' }, [
             h('span', { class: 'pick-name', text: s.name }),
-            h('span', { class: 'type-tag', text: s.kind === 'tool' ? 'Tool' : 'Material' }),
+            h('span', { class: 'type-tag', text: typeLabel(s) || (s.kind === 'tool' ? 'Tool' : 'Material') }),
             s.possessed ? null : h('span', { class: 'type-tag tag-warn', text: 'Not owned' }),
             s.quantity != null ? h('span', { class: 'qty', text: '× ' + s.quantity }) : null
           ]);
@@ -1079,7 +1104,8 @@
         });
       }
       pSearch.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(runSearch, 250); });
-      pKind.addEventListener('change', runSearch);
+      pKind.addEventListener('change', function () { pType.hidden = pKind.value === 'tool'; runSearch(); });
+      pType.addEventListener('change', runSearch);
 
       panel.appendChild(h('div', { class: 'list-head' }, [h('h3', { text: 'Materials and tools' }), addBtn]));
       panel.appendChild(picker);

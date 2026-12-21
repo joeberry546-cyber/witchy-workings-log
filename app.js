@@ -7,10 +7,11 @@
     workings:   { title: 'Workings',      glyph: '✦', group: 'main',   blurb: 'Your spell log: planned and cast workings.' },
     supplies:   { title: 'Supplies',      glyph: '❖', group: 'main',   blurb: 'Your tools and materials, and what you have on hand.' },
     mechanisms: { title: 'Mechanisms',    glyph: '☽', group: 'manage', blurb: 'How a spell works: jar, candle, sigil and more.' },
+    supplytypes: { title: 'Supply types', glyph: '❧', group: 'manage', blurb: 'Candle, herb, gem and more, and their forms.' },
     steps:      { title: 'Casting steps', glyph: '✧', group: 'manage', blurb: 'The default checklist every new working starts with.' },
     settings:   { title: 'Settings',      glyph: '⚙', group: 'manage', blurb: 'Theme and other preferences.' }
   };
-  var ORDER = ['workings', 'supplies', 'mechanisms', 'steps', 'settings'];
+  var ORDER = ['workings', 'supplies', 'mechanisms', 'supplytypes', 'steps', 'settings'];
   var APP_NAME = 'Alyssa’s Witchy Workings';
 
   function $(id) { return document.getElementById(id); }
@@ -42,6 +43,7 @@
   if (window.Workings) window.Workings.init(client, $('workings-root'));
   if (window.Supplies) window.Supplies.init(client, $('supplies-root'));
   if (window.Mechanisms) window.Mechanisms.init(client, $('mechanisms-root'));
+  if (window.SupplyTypes) window.SupplyTypes.init(client, $('supplytypes-root'));
   if (window.CastingSteps) window.CastingSteps.init(client, $('steps-root'));
   if (window.Settings) window.Settings.init(client, $('settings-root'));
 
@@ -84,11 +86,13 @@
       document.title = s.title + ' · ' + APP_NAME;
       var mod = key === 'workings' ? window.Workings : key === 'supplies' ? window.Supplies
         : key === 'mechanisms' ? window.Mechanisms : key === 'steps' ? window.CastingSteps
+        : key === 'supplytypes' ? window.SupplyTypes
         : key === 'settings' ? window.Settings : null;
       $('section-placeholder').hidden = !!mod;
       $('workings-root').hidden = key !== 'workings' || !mod;
       $('supplies-root').hidden = key !== 'supplies' || !mod;
       $('mechanisms-root').hidden = key !== 'mechanisms' || !mod;
+      $('supplytypes-root').hidden = key !== 'supplytypes' || !mod;
       $('steps-root').hidden = key !== 'steps' || !mod;
       $('settings-root').hidden = key !== 'settings' || !mod;
       if (mod) { var parts = location.hash.replace(/^#\/?/, '').split('/'); mod.show(parts[1] || '', parts[2] || ''); }
