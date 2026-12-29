@@ -1304,7 +1304,7 @@
   }
 
   // The read-only details of a linked item, folded away until asked for
-  function itemDetails(it) {
+  function itemDetails(it, noHint) {
     var body = h('div', { class: 'item-body mat-details', hidden: true });
     if (it.scientific_name) body.appendChild(h('p', { class: 'sci', text: it.scientific_name }));
     if (it.description) body.appendChild(h('p', { text: it.description }));
@@ -1322,7 +1322,7 @@
     if (rows.length) body.appendChild(h('dl', { class: 'kvs' }, rows));
     var conn = h('div', { class: 'connections' });
     body.appendChild(conn);
-    body.appendChild(h('p', { class: 'hint-inline', text: 'Linked in Craft the Spell. Add or remove it there.' }));
+    if (!noHint) body.appendChild(h('p', { class: 'hint-inline', text: 'Linked in Craft the Spell. Add or remove it there.' }));
     var loaded = false;
     body.openUp = function () {
       if (loaded) return;
@@ -1367,6 +1367,7 @@
       if (id && /^\d+$/.test(id)) renderWorking(Number(id), tab, token);
       else renderList(token);
     },
-    reset: function () { state.rows = null; }
+    reset: function () { state.rows = null; },
+    itemDetails: itemDetails
   };
 })();

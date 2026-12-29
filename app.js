@@ -6,12 +6,13 @@
   var SECTIONS = {
     workings:   { title: 'Workings',      glyph: '✦', group: 'main',   blurb: 'Your spell log: planned and cast workings.' },
     supplies:   { title: 'Supplies',      glyph: '❖', group: 'main',   blurb: 'Your tools and materials, and what you have on hand.' },
+    crystals:   { title: 'My Crystals',   glyph: '◈', group: 'main',   blurb: 'Your stone collection and what each one is for.' },
     mechanisms: { title: 'Mechanisms',    glyph: '☽', group: 'manage', blurb: 'How a spell works: jar, candle, sigil and more.' },
     supplytypes: { title: 'Supply types', glyph: '❧', group: 'manage', blurb: 'Candle, herb, gem and more, and their forms.' },
     steps:      { title: 'Casting steps', glyph: '✧', group: 'manage', blurb: 'The default checklist every new working starts with.' },
     settings:   { title: 'Settings',      glyph: '⚙', group: 'manage', blurb: 'Theme and other preferences.' }
   };
-  var ORDER = ['workings', 'supplies', 'mechanisms', 'supplytypes', 'steps', 'settings'];
+  var ORDER = ['workings', 'supplies', 'crystals', 'mechanisms', 'supplytypes', 'steps', 'settings'];
   var APP_NAME = 'Alyssa’s Witchy Workings';
 
   function $(id) { return document.getElementById(id); }
@@ -42,6 +43,7 @@
 
   if (window.Workings) window.Workings.init(client, $('workings-root'));
   if (window.Supplies) window.Supplies.init(client, $('supplies-root'));
+  if (window.Crystals) window.Crystals.init(client, $('crystals-root'));
   if (window.Mechanisms) window.Mechanisms.init(client, $('mechanisms-root'));
   if (window.SupplyTypes) window.SupplyTypes.init(client, $('supplytypes-root'));
   if (window.CastingSteps) window.CastingSteps.init(client, $('steps-root'));
@@ -87,10 +89,12 @@
       var mod = key === 'workings' ? window.Workings : key === 'supplies' ? window.Supplies
         : key === 'mechanisms' ? window.Mechanisms : key === 'steps' ? window.CastingSteps
         : key === 'supplytypes' ? window.SupplyTypes
+        : key === 'crystals' ? window.Crystals
         : key === 'settings' ? window.Settings : null;
       $('section-placeholder').hidden = !!mod;
       $('workings-root').hidden = key !== 'workings' || !mod;
       $('supplies-root').hidden = key !== 'supplies' || !mod;
+      $('crystals-root').hidden = key !== 'crystals' || !mod;
       $('mechanisms-root').hidden = key !== 'mechanisms' || !mod;
       $('supplytypes-root').hidden = key !== 'supplytypes' || !mod;
       $('steps-root').hidden = key !== 'steps' || !mod;

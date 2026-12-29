@@ -10,6 +10,8 @@ Uses the same Supabase project and login as the Database editor.
 - `config.js`: the Supabase project URL and publishable key. The secret and service_role keys must never go in here.
 - `workings.js`: the workings list (Planned and Cast toggles, title search, New working), the working page (header, tab bar, Mark as cast, delete with an "are you sure" step) and the Craft the Spell tab.
 - `supplies.js`: the Supplies inventory (tools and materials), with filters, search, add, edit and delete.
+- `crystals.js`: My Crystals, your stone pieces grouped by stone or by form, with each stone's details from the database. Stone links and "where / when" are edited in the supply form.
+- `photos.js`: photos of your pieces (shrunk in the browser, stored in the private `crystal-photos` bucket).
 - `favicon.svg` and `apple-touch-icon.png`: the app icon (a teal book with a gold ribbon and the script A). The home-screen icon is 180 by 180 with square corners; iOS rounds it.
 
 ## Status

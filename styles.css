@@ -714,3 +714,49 @@ html[data-theme="rose-court"] .toggle[aria-pressed="true"] { background: linear-
 .form-row { padding: 8px 0 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .form-row.done { opacity: 0.8; }
 
+
+/* ---------- My Crystals ---------- */
+.crystal-list, .item-list.crystal-list { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.stone-group { border-bottom: 1px solid var(--line); }
+.stone-group > summary { cursor: pointer; min-height: 56px; display: flex; align-items: center; gap: 10px; }
+.stone-group > summary::before { content: '▸'; color: var(--sparkle); }
+.stone-group[open] > summary::before { content: '▾'; }
+.stone-group > summary::-webkit-details-marker { display: none; }
+.stone-group > summary { list-style: none; }
+.group-body { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
+.group-body > .btn-quiet { align-self: flex-start; }
+.group-body .mat-details { margin: 0; }
+.photo-slot { width: 48px; height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  border: 1px dashed var(--moss); border-radius: 10px; color: var(--sparkle); }
+.item-card.piece > summary { flex-wrap: nowrap; }
+.piece-text { display: flex; flex-direction: column; min-width: 0; }
+.piece-sub { font-size: 0.85rem; color: var(--text-soft); }
+.note-body { white-space: pre-line; }
+.chips:empty { display: none; }
+.chip-btn { font: inherit; font-size: 0.9rem; min-height: 44px; padding: 6px 14px; border-radius: 999px; cursor: pointer;
+  background: var(--surface); color: var(--text); border: 1px solid var(--moss); }
+.chip-suggest { border-style: dashed; }
+.stone-pane { margin-top: 0; }
+@media (min-width: 1000px) {
+  .crystal-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .stone-pane { position: sticky; top: 76px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  .stone-pane .mat-details { border: none; padding: 0; }
+}
+.piece-cancel { margin-top: 10px; }
+
+/* ---------- Photos ---------- */
+.photo-slot.has-photo { border-style: solid; overflow: hidden; }
+.photo-slot img { width: 100%; height: 100%; object-fit: cover; }
+.photos { margin-bottom: 12px; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.photo-grid:empty { display: none; }
+.photo-card { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.photo-open { padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: none; cursor: pointer; aspect-ratio: 1; }
+.photo-open img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-caption { width: 100%; font: inherit; font-size: 16px; padding: 8px 10px; min-height: 44px;
+  border: 1px solid var(--moss); border-radius: 10px; background: var(--field-bg); color: var(--text); }
+.photo-card .row-btns { align-items: center; }
+.photo-view { max-width: min(94vw, 900px); padding: 14px; text-align: center; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 14px; }
+.photo-view::backdrop { background: rgba(0, 0, 0, 0.7); }
+.photo-view img { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto 10px; border-radius: 8px; }

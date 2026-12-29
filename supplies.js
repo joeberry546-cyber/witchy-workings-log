@@ -3,7 +3,7 @@
   'use strict';
 
   var client = null, root = null, view = 0;
-  var state = { rows: null, types: [], forms: [], tools: true, materials: true, inactive: false, owned: false, q: '', type: '', form: '' };
+  var state = { rows: null, types: [], forms: [], stones: [], links: [], tools: true, materials: true, inactive: false, owned: false, q: '', type: '', form: '' };
 
   function h(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -30,6 +30,65 @@
     var t = byId(state.types, row.type_id), f = byId(state.forms, row.form_id);
     return t ? t.name + (f ? ' · ' + f.name : '') : '';
   }
+  var STONE_KEYS = ['crystal', 'mineral'];          // database types that count as stones
+  function linkedIds(supplyId) {
+    return state.links.filter(function (l) { return l.supply_id === supplyId; }).map(function (l) { return l.item_id; });
+  }
+  // Is this a type that holds stones? Matched by name, since types are editable.
+  function typeMatches(typeId, re) { var t = byId(state.types, typeId); return !!t && re.test(t.name); }
+  function plain(s) { return String(s).toLowerCase().replace(/smokey/g, 'smoky').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  // Stones whose whole name appears in the supply's name
+  function suggestions(text) {
+    var n = ' ' + plain(text) + ' ';
+    return state.stones.filter(function (s) { return n.indexOf(' ' + plain(s.name) + ' ') !== -1; });
+  }
+
+  // The stone links box: chosen stones, suggestions from the name, and a list of the rest
+  function linkPicker(uid, chosen, nameInput) {
+    var chips = h('div', { class: 'chips' });
+    var sugg = h('div', { class: 'chips' });
+    var sel = h('select', { id: uid + '-stone' });
+    function add(id) { if (chosen.indexOf(id) === -1) chosen.push(id); paint(); }
+    function paint() {
+      clear(chips); clear(sugg); clear(sel);
+      chosen.forEach(function (id) {
+        var s = byId(state.stones, id);
+        var label = s ? s.name : 'Linked entry';
+        chips.appendChild(h('button', { class: 'chip-btn', type: 'button', 'aria-label': 'Unlink ' + label, text: label + '  ✕',
+          onclick: function () { chosen.splice(chosen.indexOf(id), 1); paint(); } }));
+      });
+      var found = suggestions(nameInput.value).filter(function (s) { return chosen.indexOf(s.id) === -1; });
+      if (found.length) sugg.appendChild(h('span', { class: 'hint-inline', text: 'Suggested:' }));
+      found.forEach(function (s) {
+        sugg.appendChild(h('button', { class: 'chip-btn chip-suggest', type: 'button', text: '+ ' + s.name,
+          onclick: function () { add(s.id); } }));
+      });
+      sel.appendChild(h('option', { value: '', text: 'Choose a stone to link' }));
+      state.stones.forEach(function (s) {
+        if (chosen.indexOf(s.id) === -1) sel.appendChild(h('option', { value: String(s.id), text: s.name }));
+      });
+    }
+    sel.addEventListener('change', function () { if (sel.value) add(Number(sel.value)); });
+    nameInput.addEventListener('input', paint);
+    paint();
+    return h('div', null, [h('label', { for: uid + '-stone', text: 'Stones in your database (optional)' }), chips, sugg, sel]);
+  }
+
+  // Bring the saved links in line with the chosen ones
+  async function saveLinks(supplyId, before, after) {
+    var gone = before.filter(function (id) { return after.indexOf(id) === -1; });
+    var added = after.filter(function (id) { return before.indexOf(id) === -1; });
+    if (added.length) {
+      var a = await client.from('supply_items').insert(added.map(function (id) { return { supply_id: supplyId, item_id: id }; }));
+      if (a.error) return a.error;
+    }
+    if (gone.length) {
+      var g = await client.from('supply_items').delete().eq('supply_id', supplyId).in('item_id', gone);
+      if (g.error) return g.error;
+    }
+    return null;
+  }
+
   // Retired choices are offered only to a supply that already has them
   function options(list, current, blank) {
     return [h('option', { value: '', text: blank })].concat(list.filter(function (x) {
@@ -47,7 +106,7 @@
   }
 
   // One form for both a new supply and an existing one
-  function supplyForm(row, onDone, onCancel) {
+  function supplyForm(row, onDone, onCancel, opts) {
     var isNew = !row;
     var r = row || { name: '', kind: 'material', description: '', quantity: null, possessed: true, active: true };
     var uid = 'sup-' + (isNew ? 'new' : row.id);
@@ -68,9 +127,25 @@
       opts.forEach(function (o) { form.appendChild(o); });
       formWrap.hidden = opts.length < 2;
     }
-    function showType() { typeWrap.hidden = kind.value !== 'material'; if (typeWrap.hidden) { type.value = ''; fillForms(null); } }
+    function showType() { typeWrap.hidden = kind.value !== 'material'; if (typeWrap.hidden) { type.value = ''; fillForms(null); } showStone(); }
+    var before = isNew ? [] : linkedIds(row.id);
+    var chosen = before.slice();
+    var savedId = isNew ? null : row.id;
+    var from = h('input', { id: uid + '-from', type: 'text', maxlength: '200', value: r.acquired_from || '', autocomplete: 'off' });
+    var whenGot = h('input', { id: uid + '-when', type: 'text', maxlength: '100', value: r.acquired_when || '', autocomplete: 'off',
+      placeholder: 'For example: summer 2019' });
+    var stoneWrap = h('div', null, [
+      linkPicker(uid, chosen, name),
+      h('label', { for: uid + '-from', text: 'Where you got it (optional)' }), from,
+      h('label', { for: uid + '-when', text: 'When (optional)' }), whenGot
+    ]);
+    // Shown for crystals and jewelry, and for anything that already has these details
+    function showStone() {
+      stoneWrap.hidden = !(before.length || r.acquired_from || r.acquired_when ||
+        (kind.value === 'material' && typeMatches(Number(type.value), /crystal|gem|stone|jewel/i)));
+    }
     fillForms(r.form_id);
-    type.addEventListener('change', function () { fillForms(null); });
+    type.addEventListener('change', function () { fillForms(null); showStone(); });
     kind.addEventListener('change', showType);
     showType();
     var desc = h('textarea', { id: uid + '-desc', rows: '3' }, [r.description || '']);
@@ -91,12 +166,17 @@
       if (q !== '' && !/^\d+$/.test(q)) { fail('The quantity must be a whole number, zero or more.'); return; }
       var payload = { name: n, kind: kind.value,
         type_id: type.value ? Number(type.value) : null, form_id: form.value ? Number(form.value) : null, description: desc.value.trim() || null,
+        acquired_from: from.value.trim() || null, acquired_when: whenGot.value.trim() || null,
         quantity: q === '' ? null : parseInt(q, 10), possessed: have.checked, active: active.checked };
       saveBtn.disabled = true;
-      var res = isNew ? await client.from('supplies').insert(payload)
-                      : await client.from('supplies').update(payload).eq('id', row.id);
+      // savedId is set once the supply exists, so a retry never adds it twice
+      var res = savedId == null ? await client.from('supplies').insert(payload).select('id').single()
+                                : await client.from('supplies').update(payload).eq('id', savedId);
+      if (res.error) { saveBtn.disabled = false; fail(friendly(res.error)); return; }
+      if (savedId == null) savedId = res.data.id;
+      var linkErr = await saveLinks(savedId, before, chosen);
       saveBtn.disabled = false;
-      if (res.error) { fail(friendly(res.error)); return; }
+      if (linkErr) { fail('The supply was saved, but its stone links were not: ' + linkErr.message); return; }
       onDone('Saved “' + n + '”.');
     });
 
@@ -117,9 +197,11 @@
       no.addEventListener('click', function () { panel.hidden = true; del.hidden = false; });
       go.addEventListener('click', async function () {
         go.disabled = true;
+        var files = await window.Photos.pathsFor(row.id);
         var res = await client.from('supplies').delete().eq('id', row.id);
         go.disabled = false;
         if (res.error) { fail(friendly(res.error)); return; }
+        await window.Photos.removeFiles(files);
         onDone('Deleted “' + row.name + '”.');
       });
       actions.push(del);
@@ -128,8 +210,8 @@
 
     return h('form', { class: 'supply-form' }, [
       h('label', { for: uid + '-name', text: 'Name' }), name,
-      h('label', { for: uid + '-kind', text: 'Kind' }), kind,
-      typeWrap, formWrap,
+      h('div', { hidden: !!(opts && opts.hideKind) }, [h('label', { for: uid + '-kind', text: 'Kind' }), kind]),
+      typeWrap, formWrap, stoneWrap,
       h('label', { for: uid + '-desc', text: 'Description (optional)' }), desc,
       h('label', { for: uid + '-qty', text: 'Quantity (optional)' }), qty,
       h('label', { class: 'check-row' }, [have, h('span', { text: 'I have this' })]),
@@ -137,6 +219,24 @@
       h('div', { class: 'row-actions' }, actions),
       errEl
     ].concat(extra));
+  }
+
+  async function loadData() {
+    var all = await Promise.all([
+      client.from('supplies').select('id,name,kind,type_id,form_id,description,active,possessed,quantity,acquired_from,acquired_when').order('name'),
+      client.from('supply_types').select('id,name,active,sort_order').order('sort_order'),
+      client.from('supply_forms').select('id,type_id,name,active,sort_order').order('sort_order'),
+      client.from('items').select('id,name,scientific_name,description,details,type:types!inner(key,name,fields)').in('type.key', STONE_KEYS).order('name'),
+      client.from('supply_items').select('supply_id,item_id')
+    ]);
+    var bad = all.filter(function (x) { return x.error; })[0];
+    if (bad) return bad.error;
+    state.rows = all[0].data || [];
+    state.types = all[1].data || [];
+    state.forms = all[2].data || [];
+    state.stones = all[3].data || [];
+    state.links = all[4].data || [];
+    return null;
   }
 
   function render(token) {
@@ -271,18 +371,9 @@
     }
 
     async function load() {
-      var all = await Promise.all([
-        client.from('supplies').select('id,name,kind,type_id,form_id,description,active,possessed,quantity').order('name'),
-        client.from('supply_types').select('id,name,active,sort_order').order('sort_order'),
-        client.from('supply_forms').select('id,type_id,name,active,sort_order').order('sort_order')
-      ]);
+      var error = await loadData();
       if (token !== view) return;
-      var res = all[0], bad = all.filter(function (x) { return x.error; })[0];
-      if (bad) res = bad;
-      if (res.error) { msg.textContent = ''; root.appendChild(h('p', { class: 'error', role: 'alert', text: 'Could not load your supplies: ' + res.error.message })); return; }
-      state.rows = res.data || [];
-      state.types = all[1].data || [];
-      state.forms = all[2].data || [];
+      if (error) { msg.textContent = ''; root.appendChild(h('p', { class: 'error', role: 'alert', text: 'Could not load your supplies: ' + error.message })); return; }
       paintFilters();
       paint();
     }
@@ -292,7 +383,13 @@
   }
 
   window.Supplies = {
-    init: function (c, el) { client = c; root = el; },
-    show: function () { view += 1; render(view); }
+    init: function (c, el) { client = c; root = el; window.Photos.init(c); },
+    show: function () { view += 1; render(view); },
+    // Used by the My Crystals page
+    loadData: loadData,
+    data: function () { return state; },
+    form: supplyForm,
+    linkedIds: linkedIds,
+    typeMatches: typeMatches
   };
 })();
