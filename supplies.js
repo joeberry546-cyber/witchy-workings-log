@@ -1,9 +1,10 @@
-// Alyssa's Witchy Workings: the Supplies inventory (tools and materials).
+// Alyssa's Witchy Workings: the Supplies inventory (materials), and the add and edit
+// form that Tools, My Crystals and My Jewelry also use. Tools and jewelry are listed on their own pages.
 (function () {
   'use strict';
 
-  var client = null, root = null, view = 0;
-  var state = { rows: null, types: [], forms: [], stones: [], links: [], tools: true, materials: true, inactive: false, owned: false, q: '', type: '', form: '' };
+  var client = null, root = null, view = 0, formSeq = 0;
+  var state = { rows: null, types: [], forms: [], stones: [], links: [], inactive: false, owned: false, q: '', type: '', form: '' };
 
   function h(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -36,6 +37,7 @@
   }
   // Is this a type that holds stones? Matched by name, since types are editable.
   function typeMatches(typeId, re) { var t = byId(state.types, typeId); return !!t && re.test(t.name); }
+  function isJewelry(row) { return row.kind === 'material' && typeMatches(row.type_id, /jewel/i); }
   function plain(s) { return String(s).toLowerCase().replace(/smokey/g, 'smoky').replace(/[^a-z0-9]+/g, ' ').trim(); }
   // Stones whose whole name appears in the supply's name
   function suggestions(text) {
@@ -99,8 +101,8 @@
   }
 
   function friendly(err) {
-    if (err.code === '23505') return 'You already have a supply with that name, type and form.';
-    if (err.code === '23503') return 'This supply is used by a working, so it can’t be deleted. Mark it inactive instead and it will stay out of your pickers.';
+    if (err.code === '23505') return 'You already have something with that name, type and form. Check Supplies, Tools and My Jewelry.';
+    if (err.code === '23503') return 'This is used by a working, so it can’t be deleted. Mark it inactive instead and it will stay out of your pickers.';
     if (err.code === '23514') return 'Check the quantity: it must be a whole number, zero or more.';
     return err.message;
   }
@@ -108,15 +110,19 @@
   // One form for both a new supply and an existing one
   function supplyForm(row, onDone, onCancel, opts) {
     var isNew = !row;
-    var r = row || { name: '', kind: 'material', description: '', quantity: null, possessed: true, active: true };
-    var uid = 'sup-' + (isNew ? 'new' : row.id);
+    opts = opts || {};
+    var noun = opts.noun || 'supply';
+    var r = row || { name: '', kind: opts.kind || 'material', type_id: opts.typeId, description: '', quantity: null, possessed: true, active: true };
+    var uid = 'sup-' + (isNew ? 'new' : row.id) + '-' + (++formSeq);   // unique across pages
 
     var name = h('input', { id: uid + '-name', type: 'text', maxlength: '200', value: r.name, autocomplete: 'off' });
     var kind = h('select', { id: uid + '-kind' }, [
       h('option', { value: 'tool', text: 'Tool', selected: r.kind === 'tool' }),
       h('option', { value: 'material', text: 'Material', selected: r.kind === 'material' })
     ]);
-    var type = h('select', { id: uid + '-type' }, options(state.types, r.type_id, 'No type'));
+    var type = h('select', { id: uid + '-type' }, options(state.types.filter(function (t) {
+      return !(opts.skipType && opts.skipType.test(t.name));
+    }), r.type_id, 'No type'));
     var form = h('select', { id: uid + '-form' });
     var typeWrap = h('div', null, [h('label', { for: uid + '-type', text: 'Type (optional)' }), type]);
     var formWrap = h('div', null, [h('label', { for: uid + '-form', text: 'Form (optional)' }), form]);
@@ -127,22 +133,29 @@
       opts.forEach(function (o) { form.appendChild(o); });
       formWrap.hidden = opts.length < 2;
     }
-    function showType() { typeWrap.hidden = kind.value !== 'material'; if (typeWrap.hidden) { type.value = ''; fillForms(null); } showStone(); }
+    function showType() {
+      if (kind.value !== 'material') { type.value = ''; fillForms(null); }
+      typeWrap.hidden = kind.value !== 'material' || !!opts.hideType;
+      showStone();
+    }
     var before = isNew ? [] : linkedIds(row.id);
     var chosen = before.slice();
     var savedId = isNew ? null : row.id;
     var from = h('input', { id: uid + '-from', type: 'text', maxlength: '200', value: r.acquired_from || '', autocomplete: 'off' });
     var whenGot = h('input', { id: uid + '-when', type: 'text', maxlength: '100', value: r.acquired_when || '', autocomplete: 'off',
       placeholder: 'For example: summer 2019' });
-    var stoneWrap = h('div', null, [
-      linkPicker(uid, chosen, name),
+    var stoneWrap = linkPicker(uid, chosen, name);
+    var gotWrap = h('div', null, [
       h('label', { for: uid + '-from', text: 'Where you got it (optional)' }), from,
       h('label', { for: uid + '-when', text: 'When (optional)' }), whenGot
     ]);
-    // Shown for crystals and jewelry, and for anything that already has these details
+    // Stone links are for crystals and jewelry. Where and when are for those and tools.
+    // Either also shows for anything that already has these details.
     function showStone() {
-      stoneWrap.hidden = !(before.length || r.acquired_from || r.acquired_when ||
-        (kind.value === 'material' && typeMatches(Number(type.value), /crystal|gem|stone|jewel/i)));
+      var had = !!(r.acquired_from || r.acquired_when);
+      stoneWrap.hidden = !(before.length || (kind.value === 'material' &&
+        (had || typeMatches(Number(type.value), /crystal|gem|stone|jewel/i))));
+      gotWrap.hidden = stoneWrap.hidden && !had && kind.value !== 'tool';
     }
     fillForms(r.form_id);
     type.addEventListener('change', function () { fillForms(null); showStone(); });
@@ -154,14 +167,14 @@
     var have = h('input', { type: 'checkbox', checked: r.possessed });
     var active = h('input', { type: 'checkbox', checked: r.active });
     var errEl = h('p', { class: 'error', role: 'alert', hidden: true });
-    var saveBtn = h('button', { class: 'btn-primary', type: 'button', text: isNew ? 'Add supply' : 'Save changes' });
+    var saveBtn = h('button', { class: 'btn-primary', type: 'button', text: isNew ? 'Add ' + noun : 'Save changes' });
 
     function fail(t) { errEl.textContent = t; errEl.hidden = false; }
 
     saveBtn.addEventListener('click', async function () {
       errEl.hidden = true;
       var n = name.value.trim();
-      if (!n) { fail('Please give the supply a name.'); return; }
+      if (!n) { fail('Please give it a name.'); return; }
       var q = qty.value.trim();
       if (q !== '' && !/^\d+$/.test(q)) { fail('The quantity must be a whole number, zero or more.'); return; }
       var payload = { name: n, kind: kind.value,
@@ -176,8 +189,8 @@
       if (savedId == null) savedId = res.data.id;
       var linkErr = await saveLinks(savedId, before, chosen);
       saveBtn.disabled = false;
-      if (linkErr) { fail('The supply was saved, but its stone links were not: ' + linkErr.message); return; }
-      onDone('Saved “' + n + '”.');
+      if (linkErr) { fail('It was saved, but its stone links were not: ' + linkErr.message); return; }
+      onDone('Saved “' + n + '”.', savedId);
     });
 
     var actions = [saveBtn];
@@ -187,7 +200,7 @@
       cancel.addEventListener('click', onCancel);
       actions.push(cancel);
     } else {
-      var del = h('button', { class: 'btn-quiet btn-delete', type: 'button', text: 'Delete this supply' });
+      var del = h('button', { class: 'btn-quiet btn-delete', type: 'button', text: 'Delete this ' + noun });
       var panel = h('div', { class: 'confirm-inline', hidden: true });
       var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, delete it' });
       var no = h('button', { class: 'btn-quiet', type: 'button', text: 'Keep it' });
@@ -211,7 +224,7 @@
     return h('form', { class: 'supply-form' }, [
       h('label', { for: uid + '-name', text: 'Name' }), name,
       h('div', { hidden: !!(opts && opts.hideKind) }, [h('label', { for: uid + '-kind', text: 'Kind' }), kind]),
-      typeWrap, formWrap, stoneWrap,
+      typeWrap, formWrap, stoneWrap, gotWrap,
       h('label', { for: uid + '-desc', text: 'Description (optional)' }), desc,
       h('label', { for: uid + '-qty', text: 'Quantity (optional)' }), qty,
       h('label', { class: 'check-row' }, [have, h('span', { text: 'I have this' })]),
@@ -250,7 +263,7 @@
     function closeNew() { newPanel.hidden = true; newBtn.hidden = false; clear(newPanel); }
     newBtn.addEventListener('click', function () {
       clear(newPanel);
-      newPanel.appendChild(supplyForm(null, afterChange, closeNew));
+      newPanel.appendChild(supplyForm(null, afterChange, closeNew, { hideKind: true, skipType: /jewel/i }));
       newPanel.hidden = false; newBtn.hidden = true;
       var first = newPanel.querySelector('input'); if (first) first.focus();
     });
@@ -282,7 +295,7 @@
       function used(key) { return function (x) { return x.active || (state.rows || []).some(function (r) { return r[key] === x.id; }); }; }
       function pair(x) { return [String(x.id), x.name]; }
       if (state.type && state.type !== 'none' && !byId(state.types, Number(state.type))) state.type = '';
-      fill(typeSel, ['', 'All types'], state.types.filter(used('type_id')).map(pair).concat([['none', 'No type']]), state.type);
+      fill(typeSel, ['', 'All types'], state.types.filter(used('type_id')).filter(function (t) { return !/jewel/i.test(t.name); }).map(pair).concat([['none', 'No type']]), state.type);
       var forms = formsOf(Number(state.type)).filter(used('form_id'));
       if (!forms.some(function (f) { return String(f.id) === state.form; })) state.form = '';
       fill(formSel, ['', 'All forms'], forms.map(pair), state.form);
@@ -293,7 +306,6 @@
     root.appendChild(h('div', { class: 'list-head' }, [h('h2', { text: 'Supplies' }), newBtn]));
     root.appendChild(newPanel);
     root.appendChild(h('div', { class: 'filter-row' }, [
-      toggle('Tools', 'tools'), toggle('Materials', 'materials'),
       toggle('Only what I have', 'owned'), toggle('Show inactive', 'inactive')
     ]));
     root.appendChild(h('div', { class: 'filter-row' }, [typeSel, formSel]));
@@ -340,33 +352,23 @@
       if (!state.rows) return;
       var q = state.q.trim().toLowerCase();
       var shown = state.rows.filter(function (r) {
-        if (r.kind === 'tool' && !state.tools) return false;
-        if (r.kind === 'material' && !state.materials) return false;
+        if (r.kind !== 'material' || isJewelry(r)) return false;     // listed on their own pages
         if (!state.inactive && !r.active) return false;
         if (state.owned && !r.possessed) return false;
-        if (state.type === 'none' && (r.kind !== 'material' || r.type_id != null)) return false;
+        if (state.type === 'none' && r.type_id != null) return false;
         if (state.type && state.type !== 'none' && r.type_id !== Number(state.type)) return false;
         if (state.form && r.form_id !== Number(state.form)) return false;
         return !q || r.name.toLowerCase().indexOf(q) !== -1;
       });
-      if (!state.tools && !state.materials) msg.textContent = 'Turn on Tools or Materials to see your supplies.';
-      else if (!state.rows.length) msg.textContent = 'No supplies yet. Tap New supply to add your first.';
+      if (!state.rows.some(function (r) { return r.kind === 'material' && !isJewelry(r); })) msg.textContent = 'No supplies yet. Tap New supply to add your first.';
       else if (!shown.length) msg.textContent = 'Nothing matches. Inactive supplies are hidden unless you turn on Show inactive.';
       else msg.textContent = '';
-      function add(tag, cls, title, rows) {
-        listEl.appendChild(h(tag, { class: cls, text: title + ' (' + rows.length + ')' }));
-        if (tag === 'h3' && title === 'Materials') return;
-        listEl.appendChild(h('div', { class: 'item-list' }, rows.map(card)));
-      }
-      var tools = shown.filter(function (r) { return r.kind === 'tool'; });
-      var mats = shown.filter(function (r) { return r.kind === 'material'; });
-      if (tools.length) add('h3', 'group-head', 'Tools', tools);
-      if (!mats.length) return;
-      add('h3', 'group-head', 'Materials', mats);
       state.types.concat([{ id: null, name: 'No type' }]).forEach(function (t) {
-        var rows = mats.filter(function (r) { return r.type_id === t.id; });
+        var rows = shown.filter(function (r) { return r.type_id === t.id; });
+        if (!rows.length) return;
         rows.sort(function (a, b) { return a.name.localeCompare(b.name) || typeLabel(a).localeCompare(typeLabel(b)); });
-        if (rows.length) add('h4', 'type-head', t.name, rows);
+        listEl.appendChild(h('h3', { class: 'group-head', text: t.name + ' (' + rows.length + ')' }));
+        listEl.appendChild(h('div', { class: 'item-list' }, rows.map(card)));
       });
     }
 
@@ -390,6 +392,7 @@
     data: function () { return state; },
     form: supplyForm,
     linkedIds: linkedIds,
-    typeMatches: typeMatches
+    typeMatches: typeMatches,
+    isJewelry: isJewelry
   };
 })();

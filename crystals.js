@@ -1,10 +1,9 @@
-// Alyssa's Witchy Workings: My Crystals, the stone collection.
+// Alyssa's Witchy Workings: your collections (My Crystals, My Jewelry and Tools).
 // Uses the data and edit form from supplies.js and the item details from workings.js.
 (function () {
   'use strict';
 
-  var client = null, root = null, view = 0;
-  var state = { by: 'stone', q: '', open: {} };
+  var client = null;
 
   function h(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -22,8 +21,8 @@
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
 
-  // Owned, active materials that are crystals, or are linked to a stone
-  function collection(data) {
+  // Owned, active materials that are crystals, or are linked to a stone (jewelry included)
+  function crystalPieces(data) {
     var S = window.Supplies;
     return data.rows.filter(function (r) {
       return r.kind === 'material' && r.active && r.possessed &&
@@ -36,9 +35,9 @@
   }
 
   // Groups of pieces, in the order they are listed
-  function groups(data, rows) {
+  function groups(data, rows, by) {
     var out = [];
-    if (state.by === 'stone') {
+    if (by === 'stone') {
       data.stones.forEach(function (s) {
         var mine = rows.filter(function (r) { return window.Supplies.linkedIds(r.id).indexOf(s.id) !== -1; });
         if (mine.length) out.push({ key: 's' + s.id, name: s.name, stone: s, rows: mine });
@@ -78,148 +77,253 @@
     return el;
   }
 
-  function render(token) {
-    clear(root);
-    var S = window.Supplies;
-    var data = S.data();
-    var msg = h('p', { class: 'muted', role: 'status' });
-    var flash = h('p', { class: 'flash', role: 'status', hidden: true });
-    var listEl = h('div', { class: 'item-list crystal-list' });
-    var pane = h('aside', { class: 'card stone-pane', hidden: true, 'aria-live': 'polite' });
+  // One page of pieces. cfg says which pieces it holds and how they are listed.
+  function page(cfg) {
+    var root = null, view = 0;
+    var state = { by: cfg.by, q: '', open: {}, openId: null, owned: false, inactive: false };
 
-    var search = h('input', { class: 'search', type: 'search', placeholder: 'Search stones', 'aria-label': 'Search stones',
-      autocomplete: 'off', value: state.q });
-    search.addEventListener('input', function () { state.q = search.value; paint(); });
-    var byStone = h('button', { class: 'toggle', type: 'button', text: 'By stone' });
-    var byForm = h('button', { class: 'toggle', type: 'button', text: 'By form' });
-    function press() {
-      byStone.setAttribute('aria-pressed', String(state.by === 'stone'));
-      byForm.setAttribute('aria-pressed', String(state.by === 'form'));
-    }
-    byStone.addEventListener('click', function () { state.by = 'stone'; press(); paint(); });
-    byForm.addEventListener('click', function () { state.by = 'form'; press(); paint(); });
-    press();
-
-    root.appendChild(h('div', { class: 'list-head' }, [h('h2', { text: 'My Crystals' })]));
-    root.appendChild(h('div', { class: 'filter-row' }, [search]));
-    root.appendChild(h('div', { class: 'filter-row' }, [byStone, byForm]));
-    root.appendChild(flash);
-    root.appendChild(msg);
-    root.appendChild(h('div', { class: 'crystal-layout' }, [listEl, pane]));
-
-    // On a wide screen the stone's details open beside the list; otherwise inside it
-    function showStone(stone, holder, btn) {
-      if (window.matchMedia('(min-width: 1000px)').matches) {
-        clear(pane);
-        pane.appendChild(h('h3', { text: stone.name }));
-        pane.appendChild(stoneInfo(stone));
-        pane.hidden = false;
-        return;
+    function render(token) {
+      clear(root);
+      var S = window.Supplies;
+      var data = S.data();
+      var msg = h('p', { class: 'muted', role: 'status' });
+      var flash = h('p', { class: 'flash', role: 'status', hidden: true });
+      var listEl = h('div', { class: 'item-list crystal-list' });
+      var pane = h('aside', { class: 'card stone-pane', hidden: true, 'aria-live': 'polite' });
+      var flashTimer = null;
+      function showFlash(text) {
+        flash.textContent = text; flash.hidden = false;
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(function () { flash.hidden = true; }, 6000);
       }
-      var open = btn.getAttribute('aria-expanded') !== 'true';
-      btn.setAttribute('aria-expanded', String(open));
-      clear(holder);
-      if (open) holder.appendChild(stoneInfo(stone));
-    }
 
-    function piece(row, groupStone) {
-      var form = byId(data.forms, row.form_id);
-      var others = stonesOf(data, row).filter(function (s) { return !groupStone || s.id !== groupStone.id; })
-        .map(function (s) { return s.name; });
-      var extra = others.length ? (groupStone ? 'Mixed piece, also ' : '') + others.join(', ') : '';
-      var d = h('details', { class: 'item-card piece' });
-      var thumb = h('span', { class: 'photo-slot', 'aria-hidden': 'true', 'data-thumb': String(row.id) });
-      window.Photos.paintThumb(thumb, row.id);
-      function refreshThumbs() {           // a mixed piece is listed more than once
-        Array.prototype.forEach.call(root.querySelectorAll('[data-thumb="' + row.id + '"]'), function (el) {
-          window.Photos.paintThumb(el, row.id);
-        });
+      // After a save or delete: reload, redraw, and leave that piece open
+      async function changed(text, id, isNew) {
+        await S.loadData();
+        if (token !== view) return;
+        data = S.data();
+        state.openId = id || null;
+        if (isNew) state.q = '';
+        var here = !id || cfg.rows(data).some(function (r) { return r.id === id; });
+        var note = !here ? ' It is no longer listed on this page.' : isNew ? ' You can add photos below.' : '';
+        render(token)(text + note);
       }
-      var editing = false;
-      d.appendChild(h('summary', null, [
-        thumb,
-        h('span', { class: 'piece-text' }, [
-          h('span', { class: 'item-name', text: row.name }),
-          h('span', { class: 'piece-sub', text: [form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
-        ])
-      ]));
-      var body = h('div', { class: 'item-body' });
-      d.appendChild(body);
-      function facts() {
-        editing = false;
-        clear(body);
-        body.appendChild(window.Photos.section(row, refreshThumbs));
-        if (row.description) body.appendChild(h('p', { text: row.description }));
-        if (row.acquired_from) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'Where:' }), h('span', { text: row.acquired_from })]));
-        if (row.acquired_when) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'When:' }), h('span', { text: row.acquired_when })]));
-        var edit = h('button', { class: 'btn-quiet', type: 'button', text: 'Edit this piece' });
-        edit.addEventListener('click', function () {
-          editing = true;
-          clear(body);
-          body.appendChild(S.form(row, async function (text) {
-            await S.loadData();
-            if (token !== view) return;
-            render(token);
-            var f = root.querySelector('.flash');
-            f.textContent = text; f.hidden = false;
-            setTimeout(function () { f.hidden = true; }, 5000);
-          }, null, { hideKind: true }));
-          var back = h('button', { class: 'btn-quiet piece-cancel', type: 'button', text: 'Cancel', onclick: facts });
-          body.appendChild(back);
-        });
-        body.appendChild(h('div', { class: 'row-actions' }, [edit]));
-      }
-      // Built when opened, so photos are up to date; an edit in progress is left alone
-      d.addEventListener('toggle', function () { if (d.open && !editing) facts(); });
-      return d;
-    }
 
-    function paint() {
-      clear(listEl);
-      if (!data.rows) return;
-      var all = collection(data);
-      var q = state.q.trim().toLowerCase();
-      var shown = 0;
-      groups(data, all).forEach(function (g) {
-        var rows = !q || g.name.toLowerCase().indexOf(q) !== -1 ? g.rows : g.rows.filter(function (r) {
-          return (r.name + ' ' + stonesOf(data, r).map(function (s) { return s.name; }).join(' ')).toLowerCase().indexOf(q) !== -1;
+      var search = h('input', { class: 'search', type: 'search', placeholder: cfg.search, 'aria-label': cfg.search,
+        autocomplete: 'off', value: state.q });
+      search.addEventListener('input', function () { state.q = search.value; paint(); });
+      function toggle(label, key) {
+        var b = h('button', { class: 'toggle', type: 'button', 'aria-pressed': String(state[key]), text: label });
+        b.addEventListener('click', function () {
+          state[key] = !state[key];
+          b.setAttribute('aria-pressed', String(state[key]));
+          paint();
         });
-        if (!rows.length) return;
-        shown += 1;
-        var d = h('details', { class: 'stone-group', open: !!q || !!state.open[g.key] });
-        d.appendChild(h('summary', null, [h('span', { class: 'item-name', text: g.name }),
-          h('span', { class: 'qty', text: '(' + rows.length + ')' })]));
-        d.addEventListener('toggle', function () { if (!state.q) state.open[g.key] = d.open; });
-        var inner = h('div', { class: 'group-body' });
-        if (g.stone) {
-          var holder = h('div');
-          var about = h('button', { class: 'btn-quiet', type: 'button', 'aria-expanded': 'false', text: 'About ' + g.name });
-          about.addEventListener('click', function () { showStone(g.stone, holder, about); });
-          inner.appendChild(about);
-          inner.appendChild(holder);
-        } else if (g.key === 'none') {
-          inner.appendChild(h('p', { class: 'hint', text: 'Open a piece and tap Edit to link it to a stone.' }));
+        return b;
+      }
+
+      var head = h('div', { class: 'list-head' }, [h('h2', { text: cfg.title })]);
+      var newPanel = h('div', { class: 'card new-working', hidden: true });
+      root.appendChild(head);
+      if (cfg.newLabel) {
+        var newBtn = h('button', { class: 'btn-gold', type: 'button', text: cfg.newLabel });
+        newBtn.addEventListener('click', function () {
+          var opts = cfg.newOptions(data);
+          clear(newPanel);
+          if (!opts) {
+            newPanel.appendChild(h('p', { text: data.rows ? 'Add a supply type called Jewelry under Supply types first.' : 'Still loading. Try again in a moment.' }));
+            newPanel.hidden = false;
+            return;
+          }
+          newPanel.appendChild(S.form(null, function (text, id) { changed(text, id, true); },
+            function () { newPanel.hidden = true; newBtn.hidden = false; clear(newPanel); }, opts));
+          newPanel.hidden = false; newBtn.hidden = true;
+          var first = newPanel.querySelector('input'); if (first) first.focus();
+        });
+        head.appendChild(newBtn);
+        root.appendChild(newPanel);
+      }
+      root.appendChild(h('div', { class: 'filter-row' }, [search]));
+      if (cfg.by) {
+        var buttons = cfg.groupings.map(function (g) {
+          var b = h('button', { class: 'toggle', type: 'button', text: g[1] });
+          b.addEventListener('click', function () { state.by = g[0]; press(); paint(); });
+          return b;
+        });
+        var press = function () {
+          buttons.forEach(function (b, i) { b.setAttribute('aria-pressed', String(state.by === cfg.groupings[i][0])); });
+        };
+        press();
+        root.appendChild(h('div', { class: 'filter-row' }, buttons));
+      }
+      if (cfg.newLabel) {
+        root.appendChild(h('div', { class: 'filter-row' }, [toggle('Only what I have', 'owned'), toggle('Show inactive', 'inactive')]));
+      }
+      root.appendChild(flash);
+      root.appendChild(msg);
+      root.appendChild(cfg.by ? h('div', { class: 'crystal-layout' }, [listEl, pane]) : listEl);
+
+      // On a wide screen the stone's details open beside the list; otherwise inside it
+      function showStone(stone, holder, btn) {
+        if (window.matchMedia('(min-width: 1000px)').matches) {
+          clear(pane);
+          pane.appendChild(h('h3', { text: stone.name }));
+          pane.appendChild(stoneInfo(stone));
+          pane.hidden = false;
+          return;
         }
-        rows.forEach(function (r) { inner.appendChild(piece(r, g.stone)); });
-        d.appendChild(inner);
-        listEl.appendChild(d);
-      });
-      msg.textContent = !all.length ? 'No crystals yet. Add them in Supplies with the Crystal type.'
-        : !shown ? 'Nothing matches.' : '';
+        var open = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', String(open));
+        clear(holder);
+        if (open) holder.appendChild(stoneInfo(stone));
+      }
+
+      function piece(row, groupStone) {
+        var form = byId(data.forms, row.form_id);
+        var others = stonesOf(data, row).filter(function (s) { return !groupStone || s.id !== groupStone.id; })
+          .map(function (s) { return s.name; });
+        var extra = others.length ? (groupStone ? 'Mixed piece, also ' : '') + others.join(', ') : '';
+        var d = h('details', { class: 'item-card piece' });
+        var thumb = h('span', { class: 'photo-slot', 'aria-hidden': 'true', 'data-thumb': String(row.id) });
+        window.Photos.paintThumb(thumb, row.id);
+        function refreshThumbs() {           // a mixed piece is listed more than once
+          Array.prototype.forEach.call(root.querySelectorAll('[data-thumb="' + row.id + '"]'), function (el) {
+            window.Photos.paintThumb(el, row.id);
+          });
+        }
+        var editing = false;
+        var tags = [];
+        if (cfg.tagJewelry && S.isJewelry(row)) tags.push(h('span', { class: 'type-tag', text: 'Jewelry' }));
+        if (!row.possessed) tags.push(h('span', { class: 'type-tag tag-warn', text: 'Not owned' }));
+        if (!row.active) tags.push(h('span', { class: 'type-tag tag-dim', text: 'Inactive' }));
+        d.appendChild(h('summary', null, [
+          thumb,
+          h('span', { class: 'piece-text' }, [
+            h('span', { class: 'item-name', text: row.name }),
+            h('span', { class: 'piece-sub', text: [form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
+          ])
+        ].concat(tags)));
+        var body = h('div', { class: 'item-body' });
+        d.appendChild(body);
+        function facts() {
+          editing = false;
+          clear(body);
+          body.appendChild(window.Photos.section(row, refreshThumbs));
+          if (row.description) body.appendChild(h('p', { text: row.description }));
+          if (row.acquired_from) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'Where:' }), h('span', { text: row.acquired_from })]));
+          if (row.acquired_when) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'When:' }), h('span', { text: row.acquired_when })]));
+          var edit = h('button', { class: 'btn-quiet', type: 'button', text: 'Edit this ' + cfg.noun });
+          edit.addEventListener('click', function () {
+            editing = true;
+            clear(body);
+            body.appendChild(S.form(row, function (text) {
+              // the form has no id to hand back after a delete, so look for the row again
+              var gone = /^Deleted/.test(text);
+              changed(text, gone ? null : row.id);
+            }, null, { hideKind: cfg.hideKind, noun: cfg.noun }));
+            var back = h('button', { class: 'btn-quiet piece-cancel', type: 'button', text: 'Cancel', onclick: facts });
+            body.appendChild(back);
+          });
+          body.appendChild(h('div', { class: 'row-actions' }, [edit]));
+        }
+        // Built when opened, so photos are up to date; an edit in progress is left alone
+        d.addEventListener('toggle', function () {
+          if (d.open && !editing) facts();
+          if (!d.open && state.openId === row.id) state.openId = null;
+        });
+        if (state.openId === row.id) { d.open = true; facts(); }
+        return d;
+      }
+
+      function paint() {
+        clear(listEl);
+        if (!data.rows) return;
+        var all = cfg.rows(data);
+        var visible = !cfg.newLabel ? all : all.filter(function (r) {
+          return (state.inactive || r.active) && (!state.owned || r.possessed);
+        });
+        var q = state.q.trim().toLowerCase();
+        function matches(r) {
+          var form = byId(data.forms, r.form_id);
+          return [r.name, r.description || '', form ? form.name : ''].concat(stonesOf(data, r).map(function (s) { return s.name; }))
+            .join(' ').toLowerCase().indexOf(q) !== -1;
+        }
+        var shown = 0;
+        if (!cfg.by) {
+          visible.filter(function (r) { return !q || matches(r); })
+            .sort(function (a, b) { return a.name.localeCompare(b.name); })
+            .forEach(function (r) { shown += 1; listEl.appendChild(piece(r, null)); });
+        } else {
+          groups(data, visible, state.by).forEach(function (g) {
+            var rows = !q || g.name.toLowerCase().indexOf(q) !== -1 ? g.rows : g.rows.filter(matches);
+            if (!rows.length) return;
+            shown += 1;
+            var holdsOpen = rows.some(function (r) { return r.id === state.openId; });
+            var d = h('details', { class: 'stone-group', open: !!q || holdsOpen || !!state.open[g.key] });
+            d.appendChild(h('summary', null, [h('span', { class: 'item-name', text: g.name }),
+              h('span', { class: 'qty', text: '(' + rows.length + ')' })]));
+            d.addEventListener('toggle', function () { if (!state.q) state.open[g.key] = d.open; });
+            var inner = h('div', { class: 'group-body' });
+            if (g.stone) {
+              var holder = h('div');
+              var about = h('button', { class: 'btn-quiet', type: 'button', 'aria-expanded': 'false', text: 'About ' + g.name });
+              about.addEventListener('click', function () { showStone(g.stone, holder, about); });
+              inner.appendChild(about);
+              inner.appendChild(holder);
+            } else if (g.key === 'none') {
+              inner.appendChild(h('p', { class: 'hint', text: 'Open a piece and tap Edit to link it to a stone.' }));
+            }
+            rows.forEach(function (r) { inner.appendChild(piece(r, g.stone)); });
+            d.appendChild(inner);
+            listEl.appendChild(d);
+          });
+        }
+        msg.textContent = !all.length ? cfg.empty : !shown ? 'Nothing matches.' : '';
+      }
+
+      if (data.rows) paint(); else msg.textContent = 'Loading…';
+      // Called with no text to fetch fresh data; with text just to show a message
+      return function (text) {
+        if (typeof text === 'string') { showFlash(text); return; }
+        Promise.all([S.loadData(), window.Photos.load()]).then(function (res) {
+          if (token !== view) return;
+          if (res[0]) { msg.textContent = ''; root.appendChild(h('p', { class: 'error', role: 'alert', text: 'Could not load ' + cfg.title + ': ' + res[0].message })); return; }
+          data = S.data();
+          paint();
+        });
+      };
     }
 
-    if (data.rows) paint(); else msg.textContent = 'Loading…';
-    return async function () {
-      var error = (await Promise.all([S.loadData(), window.Photos.load()]))[0];
-      if (token !== view) return;
-      if (error) { msg.textContent = ''; root.appendChild(h('p', { class: 'error', role: 'alert', text: 'Could not load your crystals: ' + error.message })); return; }
-      data = S.data();
-      paint();
+    return {
+      init: function (c, el) { client = c; root = el; window.Photos.init(c); },
+      show: function () { view += 1; state.openId = null; render(view)(); }
     };
   }
 
-  window.Crystals = {
-    init: function (c, el) { client = c; root = el; window.Photos.init(c); },
-    show: function () { view += 1; var load = render(view); load(); }
-  };
+  window.Crystals = page({
+    title: 'My Crystals', noun: 'piece', search: 'Search stones', hideKind: true, tagJewelry: true,
+    by: 'stone', groupings: [['stone', 'By stone'], ['form', 'By form']],
+    rows: crystalPieces,
+    empty: 'No crystals yet. Add them in Supplies with the Crystal type.'
+  });
+
+  window.Jewelry = page({
+    title: 'My Jewelry', noun: 'piece', search: 'Search jewelry', hideKind: true,
+    by: 'form', groupings: [['form', 'By form'], ['stone', 'By stone']],
+    rows: function (data) { return data.rows.filter(window.Supplies.isJewelry); },
+    newLabel: 'New piece',
+    newOptions: function (data) {
+      var t = data.types.filter(function (x) { return /jewel/i.test(x.name); })[0];
+      return t ? { noun: 'piece', kind: 'material', typeId: t.id, hideKind: true, hideType: true } : null;
+    },
+    empty: 'No jewelry yet. Tap New piece to add your first.'
+  });
+
+  window.Tools = page({
+    title: 'Tools', noun: 'tool', search: 'Search tools', by: null,
+    rows: function (data) { return data.rows.filter(function (r) { return r.kind === 'tool'; }); },
+    newLabel: 'New tool',
+    newOptions: function (data) { return data.rows ? { noun: 'tool', kind: 'tool', hideKind: true } : null; },
+    empty: 'No tools yet. Tap New tool to add your first.'
+  });
 })();
