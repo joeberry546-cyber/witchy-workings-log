@@ -92,7 +92,7 @@
       var data = S.data();
       var msg = h('p', { class: 'muted', role: 'status' });
       var flash = h('p', { class: 'flash', role: 'status', hidden: true });
-      var listEl = h('div', { class: 'item-list crystal-list' });
+      var listEl = h('div', { class: 'item-list crystal-list' + (cfg.by ? '' : ' flat') });
       var pane = h('aside', { class: 'card stone-pane', hidden: true, 'aria-live': 'polite' });
       var flashTimer = null;
       function showFlash(text) {
@@ -175,17 +175,35 @@
       if (cfg.newLabel) {
         root.appendChild(h('div', { class: 'filter-row' }, [toggle('Only what I have', 'owned'), toggle('Show inactive', 'inactive')]));
       }
+      var linkUrl = cfg.books && (window.WORKINGS_CONFIG || {}).libibUrl;
+      if (linkUrl) {
+        root.appendChild(h('p', null, [h('a', { class: 'back-link', href: linkUrl, target: '_blank', rel: 'noopener', text: 'My Libib library ↗' })]));
+      }
       root.appendChild(flash);
       root.appendChild(msg);
-      root.appendChild(cfg.by ? h('div', { class: 'crystal-layout' }, [listEl, pane]) : listEl);
+      var layout = cfg.by ? h('div', { class: 'crystal-layout' }, [listEl, pane]) : null;
+      root.appendChild(layout || listEl);
+
+      // Opening or closing the side panel reflows the list, so hold the tapped button where it was
+      function setPane(open, anchor) {
+        var before = anchor.getBoundingClientRect().top;
+        pane.hidden = !open;
+        layout.classList.toggle('has-pane', open);
+        window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+      }
 
       // On a wide screen the stone's details open beside the list; otherwise inside it
       function showStone(stone, holder, btn) {
         if (window.matchMedia('(min-width: 1000px)').matches) {
           clear(pane);
-          pane.appendChild(h('h3', { text: stone.name }));
+          var close = h('button', { class: 'btn-quiet', type: 'button', text: 'Close' });
+          close.addEventListener('click', function () {
+            setPane(false, btn.isConnected ? btn : listEl);
+            clear(pane);
+          });
+          pane.appendChild(h('div', { class: 'list-head' }, [h('h3', { text: stone.name }), close]));
           pane.appendChild(stoneInfo(stone));
-          pane.hidden = false;
+          setPane(true, btn);
           return;
         }
         var open = btn.getAttribute('aria-expanded') !== 'true';
@@ -210,13 +228,14 @@
         var editing = false;
         var tags = [];
         if (cfg.tagJewelry && S.isJewelry(row)) tags.push(h('span', { class: 'type-tag', text: 'Jewelry' }));
+        if (cfg.books && row.read_status) tags.push(h('span', { class: 'type-tag', text: S.READ_LABELS[row.read_status] }));
         if (!row.possessed) tags.push(h('span', { class: 'type-tag tag-warn', text: 'Not owned' }));
         if (!row.active) tags.push(h('span', { class: 'type-tag tag-dim', text: 'Inactive' }));
         d.appendChild(h('summary', null, [
           thumb,
           h('span', { class: 'piece-text' }, [
             h('span', { class: 'item-name', text: row.name }),
-            h('span', { class: 'piece-sub', text: [cfg.typeFilters && (byId(data.types, row.type_id) || {}).name, form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
+            h('span', { class: 'piece-sub', text: [cfg.books && row.author, cfg.typeFilters && (byId(data.types, row.type_id) || {}).name, form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
           ])
         ].concat(tags)));
         var body = h('div', { class: 'item-body' });
@@ -273,7 +292,7 @@
         var q = state.q.trim().toLowerCase();
         function matches(r) {
           var form = byId(data.forms, r.form_id);
-          return [r.name, r.description || '', form ? form.name : ''].concat(linkedOf(data, r).map(function (s) { return s.name; }))
+          return [r.name, r.author || '', r.description || '', form ? form.name : ''].concat(linkedOf(data, r).map(function (s) { return s.name; }))
             .join(' ').toLowerCase().indexOf(q) !== -1;
         }
         var shown = 0;
@@ -375,6 +394,22 @@
       return t ? { noun: 'deck', kind: 'material', typeId: t.id, hideKind: true, onlyType: re } : null;
     },
     empty: 'No decks yet. Tap New deck to add your first.'
+  });
+
+  window.Library = page({
+    title: 'Library', noun: 'book', search: 'Search by title or author', hideKind: true, by: null, books: true,
+    typeFilters: [['', 'All'], ['non.?fiction', 'Nonfiction'], ['^book\\W+fiction', 'Fiction'], ['journal', 'Journals']],
+    rows: function (data) {
+      return data.rows.filter(function (r) { return r.kind === 'material' && window.Supplies.typeMatches(r.type_id, window.Supplies.LIBRARY_TYPE); });
+    },
+    newLabel: 'Add to library', typeName: 'Book or Journal',
+    newOptions: function (data, only) {
+      var re = window.Supplies.LIBRARY_TYPE;
+      var books = data.types.filter(function (x) { return re.test(x.name); });
+      var t = books.filter(function (x) { return new RegExp(only || 'non.?fiction', 'i').test(x.name); })[0] || books[0];
+      return t ? { noun: 'book', kind: 'material', typeId: t.id, hideKind: true, onlyType: re } : null;
+    },
+    empty: 'Nothing in the library yet. Tap Add to library to start.'
   });
 
   window.Tools = page({

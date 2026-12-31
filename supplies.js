@@ -40,7 +40,9 @@
   function isJewelry(row) { return row.kind === 'material' && typeMatches(row.type_id, /jewel/i); }
   var STONE_TYPE = /crystal|gem|stone/i, HERB_TYPE = /herb/i;
   var DECK_TYPE = /tarot|oracle/i;
-  var OWN_PAGE = /jewel|crystal|gem|stone|herb|tarot|oracle/i;           // material types with a page of their own
+  var LIBRARY_TYPE = /book|journal/i, BOOK_TYPE = /book/i;
+  var OWN_PAGE = /jewel|crystal|gem|stone|herb|tarot|oracle|book|journal/i;   // material types with a page of their own
+  var READ_LABELS = { unread: 'Unread', reading: 'Reading', read: 'Read' };
   function hasOwnPage(row) { return row.kind !== 'material' || typeMatches(row.type_id, OWN_PAGE); }
   function plain(s) { return String(s).toLowerCase().replace(/smokey/g, 'smoky').replace(/[^a-z0-9]+/g, ' ').trim(); }
   // Entries whose whole name, or other name, appears in the supply's name
@@ -160,6 +162,14 @@
     var from = h('input', { id: uid + '-from', type: 'text', maxlength: '200', value: r.acquired_from || '', autocomplete: 'off' });
     var whenGot = h('input', { id: uid + '-when', type: 'text', maxlength: '100', value: r.acquired_when || '', autocomplete: 'off',
       placeholder: 'For example: summer 2019' });
+    var author = h('input', { id: uid + '-author', type: 'text', maxlength: '200', value: r.author || '', autocomplete: 'off' });
+    var readSel = h('select', { id: uid + '-read' }, [h('option', { value: '', text: 'Not marked' })].concat(
+      Object.keys(READ_LABELS).map(function (k) { return h('option', { value: k, text: READ_LABELS[k], selected: r.read_status === k }); })));
+    var bookWrap = h('div', null, [
+      h('label', { for: uid + '-author', text: 'Author (optional)' }), author,
+      h('label', { for: uid + '-read', text: 'Have you read it?' }), readSel
+    ]);
+    function isBook() { return kind.value === 'material' && typeMatches(Number(type.value), BOOK_TYPE); }
     var stoneWrap = linkPicker(uid, chosen, name, function () { return typeMatches(Number(type.value), HERB_TYPE); });
     var gotWrap = h('div', null, [
       h('label', { for: uid + '-from', text: 'Where you got it (optional)' }), from,
@@ -172,7 +182,8 @@
       var links = material && (typeMatches(t, /crystal|gem|stone|jewel/i) || typeMatches(t, HERB_TYPE));
       stoneWrap.hidden = !(before.length || links);
       gotWrap.hidden = !(!stoneWrap.hidden || r.acquired_from || r.acquired_when ||
-        kind.value === 'tool' || (material && typeMatches(t, DECK_TYPE)));
+        kind.value === 'tool' || (material && (typeMatches(t, DECK_TYPE) || typeMatches(t, LIBRARY_TYPE))));
+      bookWrap.hidden = !(state.bookFields && isBook());
       stoneWrap.repaint();
     }
     fillForms(r.form_id);
@@ -199,6 +210,10 @@
         type_id: type.value ? Number(type.value) : null, form_id: form.value ? Number(form.value) : null, description: desc.value.trim() || null,
         acquired_from: from.value.trim() || null, acquired_when: whenGot.value.trim() || null,
         quantity: q === '' ? null : parseInt(q, 10), possessed: have.checked, active: active.checked };
+      if (state.bookFields) {
+        payload.author = isBook() ? author.value.trim() || null : null;
+        payload.read_status = isBook() ? readSel.value || null : null;
+      }
       saveBtn.disabled = true;
       // savedId is set once the supply exists, so a retry never adds it twice
       var res = savedId == null ? await client.from('supplies').insert(payload).select('id').single()
@@ -242,7 +257,7 @@
     return h('form', { class: 'supply-form' }, [
       h('label', { for: uid + '-name', text: 'Name' }), name,
       h('div', { hidden: !!(opts && opts.hideKind) }, [h('label', { for: uid + '-kind', text: 'Kind' }), kind]),
-      typeWrap, formWrap, stoneWrap, gotWrap,
+      typeWrap, formWrap, bookWrap, stoneWrap, gotWrap,
       h('label', { for: uid + '-desc', text: 'Description (optional)' }), desc,
       h('label', { for: uid + '-qty', text: 'Quantity (optional)' }), qty,
       h('label', { class: 'check-row' }, [have, h('span', { text: 'I have this' })]),
@@ -252,9 +267,18 @@
     ].concat(extra));
   }
 
+  // Author and the read mark are asked for only once the database has them
+  var COLUMNS = 'id,name,kind,type_id,form_id,description,active,possessed,quantity,acquired_from,acquired_when';
+  async function loadSupplies() {
+    var res = await client.from('supplies').select(COLUMNS + ',author,read_status').order('name');
+    state.bookFields = !res.error;
+    if (res.error && res.error.code === '42703') res = await client.from('supplies').select(COLUMNS).order('name');
+    return res;
+  }
+
   async function loadData() {
     var all = await Promise.all([
-      client.from('supplies').select('id,name,kind,type_id,form_id,description,active,possessed,quantity,acquired_from,acquired_when').order('name'),
+      loadSupplies(),
       client.from('supply_types').select('id,name,active,sort_order').order('sort_order'),
       client.from('supply_forms').select('id,type_id,name,active,sort_order').order('sort_order'),
       client.from('items').select('id,name,scientific_name,description,details,aliases(alias),type:types!inner(key,name,fields)').in('type.key', STONE_KEYS.concat('herb')).order('name'),
@@ -416,6 +440,8 @@
     isJewelry: isJewelry,
     STONE_TYPE: STONE_TYPE,
     HERB_TYPE: HERB_TYPE,
-    DECK_TYPE: DECK_TYPE
+    DECK_TYPE: DECK_TYPE,
+    LIBRARY_TYPE: LIBRARY_TYPE,
+    READ_LABELS: READ_LABELS
   };
 })();

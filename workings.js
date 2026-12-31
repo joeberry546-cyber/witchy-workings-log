@@ -256,6 +256,7 @@
       linked.filter(function (li) { return li.item && li.item.type && li.item.type.key === 'intention'; })
         .forEach(function (li) { chips.appendChild(h('span', { class: 'chip', text: li.item.name })); });
       chips.hidden = !chips.firstChild;
+      if (sidePaint) sidePaint();
     }
 
     var note = h('p', { class: 'muted', role: 'status' });
@@ -405,7 +406,10 @@
     wrap.appendChild(tabBar);
     TABS.forEach(function (t) { wrap.appendChild(panels[t.key]); });
 
+    var currentKey = null, spellLayout = null, sidePaint = null;
     function showTab(key, keepHash) {
+      currentKey = key;
+      setWake(key === 'spell');
       TABS.forEach(function (t) {
         panels[t.key].hidden = t.key !== key;
         if (t.key === key) tabButtons[t.key].setAttribute('aria-current', 'page');
@@ -413,6 +417,7 @@
       });
       if (key === 'materials' && materialsPaint) materialsPaint();
       if (key === 'craft' && craftRepaint) craftRepaint();
+      if (spellLayout) spellLayout(key);
       if (!keepHash) { try { history.replaceState(null, '', '#/workings/' + w.id + '/' + key); } catch (e) { /* ignore */ } }
     }
 
@@ -421,8 +426,100 @@
     buildSpell(panels.spell);
     buildGroundwork(panels.groundwork);
     buildRecords(panels.records);
+    buildSpellSide(panels.spell);
     var startKey = TABS.some(function (t) { return t.key === tabKey; }) ? tabKey : 'craft';
     showTab(startKey, true);
+
+    // ----- Side panel beside The Spell (wide screens only) -----
+    function buildSpellSide(panel) {
+      var main = h('div', { class: 'spell-main' });
+      while (panel.firstChild) main.appendChild(panel.firstChild);
+
+      var view2 = 'materials', openItems = {};
+      var matBtn = h('button', { class: 'toggle', type: 'button', text: 'Materials' });
+      var itemBtn = h('button', { class: 'toggle', type: 'button', text: 'Item details' });
+      var recBtn = h('button', { class: 'toggle', type: 'button', text: 'Records' });
+      var detailsEl = h('div', { class: 'side-details' });
+      var body = h('div', { class: 'side-body' }, [detailsEl]);
+      var side = h('aside', { class: 'spell-side', hidden: true, 'aria-label': 'Reference panel' }, [
+        h('div', { class: 'side-switch' }, [matBtn, itemBtn, recBtn]), body
+      ]);
+      panel.appendChild(main);
+      panel.appendChild(side);
+
+      function pick(which) {
+        view2 = which;
+        matBtn.setAttribute('aria-pressed', String(which === 'materials'));
+        itemBtn.setAttribute('aria-pressed', String(which === 'details'));
+        recBtn.setAttribute('aria-pressed', String(which === 'records'));
+        detailsEl.hidden = which !== 'details';
+        ['materials', 'records'].forEach(function (name) {
+          if (panels[name].parentNode === body) panels[name].hidden = which !== name;
+        });
+      }
+      matBtn.addEventListener('click', function () { pick('materials'); });
+      itemBtn.addEventListener('click', function () { pick('details'); });
+      recBtn.addEventListener('click', function () { pick('records'); });
+
+      sidePaint = function () {
+        clear(detailsEl);
+        var items = linked.filter(function (li) { return li.item; }).slice().sort(function (a, b) {
+          var ai = a.item.type && a.item.type.key === 'intention' ? 0 : 1;
+          var bi = b.item.type && b.item.type.key === 'intention' ? 0 : 1;
+          return ai - bi || a.item.name.localeCompare(b.item.name);
+        });
+        if (!items.length) detailsEl.appendChild(h('p', { class: 'muted', text: 'Nothing linked yet. Link items in Craft the Spell.' }));
+        items.forEach(function (li) {
+          var it = li.item;
+          var det = itemDetails(it, true);
+          det.hidden = false;
+          det.className = 'item-body';
+          var d = h('details', { class: 'item-card' }, [
+            h('summary', null, [
+              h('span', { class: 'item-name', text: it.name }),
+              h('span', { class: 'type-tag', text: it.type ? it.type.name : '' })
+            ]),
+            det
+          ]);
+          d.addEventListener('toggle', function () {
+            openItems[it.id] = d.open;
+            if (d.open) det.openUp();
+          });
+          if (openItems[it.id]) d.open = true;
+          detailsEl.appendChild(d);
+        });
+      };
+      sidePaint();
+      pick(view2);
+
+      // The Materials and Records tabs themselves move into the panel, so they work the same in both places.
+      var wide = window.matchMedia('(min-width: 1000px)');
+      spellLayout = function (key) {
+        var split = wide.matches && key === 'spell';
+        panel.classList.toggle('split', split);
+        side.hidden = !split;
+        if (split) {
+          if (panels.materials.parentNode !== body) {
+            body.appendChild(panels.materials);
+            if (materialsPaint) materialsPaint();
+          }
+          if (panels.records.parentNode !== body) body.appendChild(panels.records);
+          panels.materials.hidden = view2 !== 'materials';
+          panels.records.hidden = view2 !== 'records';
+        } else if (panels.materials.parentNode === body) {
+          wrap.insertBefore(panels.materials, panel);
+          wrap.appendChild(panels.records);
+          panels.records.hidden = key !== 'records';
+          panels.materials.hidden = key !== 'materials';
+          if (key === 'materials' && materialsPaint) materialsPaint();
+        }
+      };
+      function onWide() {
+        if (token !== view) { wide.removeEventListener('change', onWide); return; }
+        spellLayout(currentKey);
+      }
+      wide.addEventListener('change', onWide);
+    }
 
     // ----- The Spell: written steps with a tick box each -----
     function buildSpell(panel) {
@@ -434,6 +531,9 @@
       var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add a step' });
       panel.appendChild(h('h3', { text: 'The Spell' }));
       panel.appendChild(h('p', { class: 'hint', text: 'Write each part of the spell in its step. Tick a step as you cast it. Text saves by itself when you tap away.' }));
+      wakeNote = h('p', { class: 'hint', text: 'Your screen will stay awake while this tab is open.', hidden: true });
+      panel.appendChild(wakeNote);
+      showWake();
       panel.appendChild(progress);
       panel.appendChild(bar);
       panel.appendChild(errEl);
@@ -717,7 +817,7 @@
 
     // ----- Records: dated, collapsible notes, oldest first -----
     function buildRecords(panel) {
-      var notes = [], openIds = {};
+      var notes = [], openIds = {}, cards = {};
       var listEl = h('div', { class: 'step-list' });
       var errEl = h('p', { class: 'error', role: 'alert', hidden: true });
       var addBtn = h('button', { class: 'btn-gold', type: 'button', text: 'Add a record' });
@@ -759,12 +859,31 @@
           chev.textContent = nowOpen ? '▾' : '▸';
         });
 
+        cards[n.id] = card;
+        // A record with a new date only moves once you have left it, so the form stays put while you edit.
+        var needsMove = false;
+        function moveIfLeft() {
+          if (!needsMove || card.parentNode !== listEl || card.contains(document.activeElement)) return;
+          needsMove = false;
+          sortN();
+          var next = notes[notes.indexOf(n) + 1];
+          var held = listEl.contains(document.activeElement) ? document.activeElement : null;
+          var before = held ? held.getBoundingClientRect().top : 0;
+          listEl.insertBefore(card, next ? cards[next.id] : null);
+          if (held) window.scrollBy(0, held.getBoundingClientRect().top - before);
+        }
+        // The short wait lets a tap on a button finish before anything moves.
+        card.addEventListener('focusout', function () { setTimeout(moveIfLeft, 300); });
+
         var timer = null, lastTitle = n.title || '', lastBody = n.body || '', lastAt = n.noted_at;
         async function save() {
           clearTimeout(timer);
           var t = title.value.trim(), b = text.value;
           var iso = localToIso(date.value);
-          if (!iso) { date.value = isoToLocal(lastAt); iso = lastAt; }
+          if (!iso) {   // half-typed date: only put the old one back once you have left the box
+            if (document.activeElement !== date) date.value = isoToLocal(lastAt);
+            iso = lastAt;
+          }
           var sameAt = new Date(iso).getTime() === new Date(lastAt).getTime();
           if (t === lastTitle && b === lastBody && sameAt) return;
           saved.textContent = 'Saving…';
@@ -776,7 +895,7 @@
           label.textContent = heading(n);
           saved.textContent = 'Saved';
           setTimeout(function () { if (saved.textContent === 'Saved') saved.textContent = ''; }, 2500);
-          if (!sameAt) { sortN(); paint(); }
+          if (!sameAt) { needsMove = true; moveIfLeft(); }
         }
         [title, text].forEach(function (el) {
           el.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(save, 1200); });
@@ -784,6 +903,7 @@
         });
         title.addEventListener('change', save);
         date.addEventListener('change', save);
+        date.addEventListener('blur', save);
 
         var confirm = h('div', { class: 'confirm-inline', hidden: true });
         var go = h('button', { class: 'btn-danger', type: 'button', text: 'Yes, remove it' });
@@ -1331,6 +1451,30 @@
     };
     return body;
   }
+
+  // ---------- Keep the screen awake while The Spell is open ----------
+  var wakeWanted = false, wakeLock = null, wakeAsking = false, wakeNote = null;
+  function showWake() { if (wakeNote) wakeNote.hidden = !wakeLock; }
+  function askWake() {
+    if (!wakeWanted || wakeLock || wakeAsking || document.hidden || !navigator.wakeLock) return;
+    wakeAsking = true;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      wakeAsking = false;
+      if (!wakeWanted) { lock.release(); return; }
+      wakeLock = lock;
+      lock.addEventListener('release', function () { if (wakeLock === lock) wakeLock = null; showWake(); });
+      showWake();
+    }).catch(function () { wakeAsking = false; });   // low battery, or not supported: the screen behaves as usual
+  }
+  function setWake(on) {
+    wakeWanted = on;
+    if (on) { askWake(); showWake(); return; }
+    if (wakeLock) { var lock = wakeLock; wakeLock = null; lock.release().catch(function () {}); }
+    showWake();
+  }
+  // The device drops the lock when you switch apps, so ask again on the way back
+  document.addEventListener('visibilitychange', askWake);
+  window.addEventListener('hashchange', function () { if (!/^#\/workings\/\d+/.test(location.hash)) setWake(false); });
 
   // What an item is connected to (read-only), from the links table
   async function loadConnections(itemId, el) {

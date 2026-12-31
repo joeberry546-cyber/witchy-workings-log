@@ -8,6 +8,7 @@
     supplies:   { title: 'Supplies',      glyph: '❖', group: 'main',   blurb: 'Candles, oils, incense and your other materials.' },
     herbs:      { title: 'Herbs',         glyph: '❦', group: 'main',   blurb: 'Your herb cupboard and what you have on hand.' },
     decks:      { title: 'Decks',         glyph: '✶', group: 'main',   blurb: 'Your tarot and oracle decks.' },
+    library:    { title: 'Library',       glyph: '☙', group: 'main',   blurb: 'Your books and journals.' },
     tools:      { title: 'Tools',         glyph: '⚒', group: 'main',   blurb: 'Wands, cauldrons, holders and the rest of your kit.' },
     crystals:   { title: 'Crystals',   glyph: '◈', group: 'main',   blurb: 'Your stone collection and what each one is for.' },
     jewelry:    { title: 'Jewelry',    glyph: '❂', group: 'main',   blurb: 'Rings, necklaces and more, with any stones they hold.' },
@@ -16,7 +17,7 @@
     steps:      { title: 'Casting steps', glyph: '✧', group: 'manage', blurb: 'The default checklist every new working starts with.' },
     settings:   { title: 'Settings',      glyph: '⚙', group: 'manage', blurb: 'Theme and other preferences.' }
   };
-  var ORDER = ['workings', 'tools', 'supplies', 'crystals', 'herbs', 'jewelry', 'decks', 'mechanisms', 'supplytypes', 'steps', 'settings'];
+  var ORDER = ['workings', 'tools', 'supplies', 'crystals', 'herbs', 'jewelry', 'decks', 'library', 'mechanisms', 'supplytypes', 'steps', 'settings'];
   var APP_NAME = 'Alyssa’s Witchy Workings';
 
   function $(id) { return document.getElementById(id); }
@@ -51,6 +52,7 @@
   if (window.Jewelry) window.Jewelry.init(client, $('jewelry-root'));
   if (window.Herbs) window.Herbs.init(client, $('herbs-root'));
   if (window.Decks) window.Decks.init(client, $('decks-root'));
+  if (window.Library) window.Library.init(client, $('library-root'));
   if (window.Tools) window.Tools.init(client, $('tools-root'));
   if (window.Mechanisms) window.Mechanisms.init(client, $('mechanisms-root'));
   if (window.SupplyTypes) window.SupplyTypes.init(client, $('supplytypes-root'));
@@ -68,6 +70,14 @@
       glyph.className = 'link-glyph';
       glyph.setAttribute('aria-hidden', 'true');
       glyph.textContent = s.glyph;
+      if (key === 'workings') {          // the heart of the site: bigger, with the grimoire itself
+        a.className += ' link-feature';
+        glyph.textContent = '';
+        var book = document.createElement('img');
+        book.src = 'favicon.svg';
+        book.alt = '';
+        glyph.appendChild(book);
+      }
       var text = document.createElement('span');
       text.className = 'link-text';
       var name = document.createElement('strong');
@@ -102,6 +112,7 @@
         : key === 'tools' ? window.Tools
         : key === 'herbs' ? window.Herbs
         : key === 'decks' ? window.Decks
+        : key === 'library' ? window.Library
         : key === 'settings' ? window.Settings : null;
       $('section-placeholder').hidden = !!mod;
       $('workings-root').hidden = key !== 'workings' || !mod;
@@ -109,6 +120,7 @@
       $('crystals-root').hidden = key !== 'crystals' || !mod;
       $('jewelry-root').hidden = key !== 'jewelry' || !mod;
       $('decks-root').hidden = key !== 'decks' || !mod;
+      $('library-root').hidden = key !== 'library' || !mod;
       $('herbs-root').hidden = key !== 'herbs' || !mod;
       $('tools-root').hidden = key !== 'tools' || !mod;
       $('mechanisms-root').hidden = key !== 'mechanisms' || !mod;
