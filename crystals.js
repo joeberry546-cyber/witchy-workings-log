@@ -335,7 +335,7 @@
   }
 
   window.Crystals = page({
-    title: 'My Crystals', noun: 'piece', newLabel: 'New crystal', typeName: 'Crystal',
+    title: 'Crystals', noun: 'piece', newLabel: 'New crystal', typeName: 'Crystal',
     newOptions: function (data) { return newOfType(data, window.Supplies.STONE_TYPE, 'crystal'); }, search: 'Search stones', hideKind: true, tagJewelry: true,
     by: 'stone', groupings: [['stone', 'By stone'], ['form', 'By form']],
     rows: crystalPieces,
@@ -343,7 +343,7 @@
   });
 
   window.Jewelry = page({
-    title: 'My Jewelry', noun: 'piece', search: 'Search jewelry', hideKind: true,
+    title: 'Jewelry', noun: 'piece', search: 'Search jewelry', hideKind: true,
     by: 'form', groupings: [['form', 'By form'], ['stone', 'By stone']],
     rows: function (data) { return data.rows.filter(window.Supplies.isJewelry); },
     newLabel: 'New piece', typeName: 'Jewelry',

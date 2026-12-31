@@ -9,14 +9,14 @@
     herbs:      { title: 'Herbs',         glyph: '❦', group: 'main',   blurb: 'Your herb cupboard and what you have on hand.' },
     decks:      { title: 'Decks',         glyph: '✶', group: 'main',   blurb: 'Your tarot and oracle decks.' },
     tools:      { title: 'Tools',         glyph: '⚒', group: 'main',   blurb: 'Wands, cauldrons, holders and the rest of your kit.' },
-    crystals:   { title: 'My Crystals',   glyph: '◈', group: 'main',   blurb: 'Your stone collection and what each one is for.' },
-    jewelry:    { title: 'My Jewelry',    glyph: '❂', group: 'main',   blurb: 'Rings, necklaces and more, with any stones they hold.' },
+    crystals:   { title: 'Crystals',   glyph: '◈', group: 'main',   blurb: 'Your stone collection and what each one is for.' },
+    jewelry:    { title: 'Jewelry',    glyph: '❂', group: 'main',   blurb: 'Rings, necklaces and more, with any stones they hold.' },
     mechanisms: { title: 'Mechanisms',    glyph: '☽', group: 'manage', blurb: 'How a spell works: jar, candle, sigil and more.' },
     supplytypes: { title: 'Supply types', glyph: '❧', group: 'manage', blurb: 'Candle, herb, gem and more, and their forms.' },
     steps:      { title: 'Casting steps', glyph: '✧', group: 'manage', blurb: 'The default checklist every new working starts with.' },
     settings:   { title: 'Settings',      glyph: '⚙', group: 'manage', blurb: 'Theme and other preferences.' }
   };
-  var ORDER = ['workings', 'supplies', 'herbs', 'tools', 'crystals', 'jewelry', 'decks', 'mechanisms', 'supplytypes', 'steps', 'settings'];
+  var ORDER = ['workings', 'tools', 'supplies', 'crystals', 'herbs', 'jewelry', 'decks', 'mechanisms', 'supplytypes', 'steps', 'settings'];
   var APP_NAME = 'Alyssa’s Witchy Workings';
 
   function $(id) { return document.getElementById(id); }
