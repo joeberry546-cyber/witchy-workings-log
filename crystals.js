@@ -247,6 +247,7 @@
           if (row.description) body.appendChild(h('p', { text: row.description }));
           if (row.acquired_from) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'Where:' }), h('span', { text: row.acquired_from })]));
           if (row.acquired_when) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'When:' }), h('span', { text: row.acquired_when })]));
+          if (cfg.books && data.noteFields) bookWords(row);
           if (cfg.about) linkedOf(data, row).forEach(function (item) {
             var holder = h('div');
             var about = h('button', { class: 'btn-quiet', type: 'button', 'aria-expanded': 'false', text: 'About ' + item.name });
@@ -272,6 +273,33 @@
           });
           body.appendChild(h('div', { class: 'row-actions' }, [edit]));
         }
+        // The publisher's blurb folded away, and a notes box of your own that saves by itself
+        function bookWords(row) {
+          if (row.blurb) {
+            body.appendChild(h('details', { class: 'blurb' }, [
+              h('summary', { text: 'Publisher’s blurb' }), h('p', { class: 'note-body', text: row.blurb })
+            ]));
+          }
+          var area = h('textarea', { rows: '4', id: 'notes-' + row.id, placeholder: 'Your own thoughts on this one' });
+          area.value = row.notes || '';
+          var saved = h('span', { class: 'step-saved', role: 'status' });
+          var timer = null, last = area.value;
+          async function save() {
+            clearTimeout(timer);
+            var text = area.value;
+            if (text === last) return;
+            saved.textContent = 'Saving…';
+            var r = await client.from('supplies').update({ notes: text.trim() ? text : null }).eq('id', row.id);
+            if (r.error) { saved.textContent = 'Not saved: ' + r.error.message; return; }
+            last = text; row.notes = text;
+            saved.textContent = 'Saved';
+            setTimeout(function () { if (saved.textContent === 'Saved') saved.textContent = ''; }, 2500);
+          }
+          area.addEventListener('input', function () { saved.textContent = 'Unsaved…'; clearTimeout(timer); timer = setTimeout(save, 1200); });
+          area.addEventListener('blur', save);
+          body.appendChild(h('div', { class: 'book-notes' }, [h('label', { for: 'notes-' + row.id, text: 'Notes' }), area, saved]));
+        }
+
         // Built when opened, so photos are up to date; an edit in progress is left alone
         d.addEventListener('toggle', function () {
           if (d.open && !editing) facts();
@@ -292,7 +320,7 @@
         var q = state.q.trim().toLowerCase();
         function matches(r) {
           var form = byId(data.forms, r.form_id);
-          return [r.name, r.author || '', r.description || '', form ? form.name : ''].concat(linkedOf(data, r).map(function (s) { return s.name; }))
+          return [r.name, r.author || '', r.description || '', r.notes || '', form ? form.name : ''].concat(linkedOf(data, r).map(function (s) { return s.name; }))
             .join(' ').toLowerCase().indexOf(q) !== -1;
         }
         var shown = 0;

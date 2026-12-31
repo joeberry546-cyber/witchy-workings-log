@@ -270,8 +270,12 @@
   // Author and the read mark are asked for only once the database has them
   var COLUMNS = 'id,name,kind,type_id,form_id,description,active,possessed,quantity,acquired_from,acquired_when';
   async function loadSupplies() {
-    var res = await client.from('supplies').select(COLUMNS + ',author,read_status').order('name');
-    state.bookFields = !res.error;
+    var res = await client.from('supplies').select(COLUMNS + ',author,read_status,blurb,notes').order('name');
+    state.bookFields = state.noteFields = !res.error;
+    if (res.error && res.error.code === '42703') {
+      res = await client.from('supplies').select(COLUMNS + ',author,read_status').order('name');
+      state.bookFields = !res.error;
+    }
     if (res.error && res.error.code === '42703') res = await client.from('supplies').select(COLUMNS).order('name');
     return res;
   }

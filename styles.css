@@ -757,6 +757,14 @@ html[data-theme="rose-court"] .toggle[aria-pressed="true"] { background: linear-
   .stone-pane .mat-details { border: none; padding: 0; }
 }
 .piece-cancel { margin-top: 10px; }
+.blurb { margin-bottom: 12px; }
+.blurb > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--link); list-style: none; }
+.blurb > summary::-webkit-details-marker { display: none; }
+.blurb > summary::before { content: '▸'; color: var(--sparkle); }
+.blurb[open] > summary::before { content: '▾'; }
+.book-notes label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+.book-notes textarea { width: 100%; font: inherit; font-size: 16px; line-height: 1.5; padding: 12px; min-height: 100px; resize: vertical;
+  border: 1px solid var(--moss); border-radius: 10px; background: var(--field-bg); color: var(--text); }
 
 /* Two columns of pieces on wider screens, like Supplies. One column while the side panel is open. */
 @media (min-width: 700px) {
