@@ -1,10 +1,10 @@
 // Alyssa's Witchy Workings: the Supplies inventory (materials), and the add and edit
-// form that Tools, My Crystals and My Jewelry also use. Tools and jewelry are listed on their own pages.
+// form that the collection pages also use. Tools, jewelry, crystals, herbs and decks are listed on their own pages.
 (function () {
   'use strict';
 
   var client = null, root = null, view = 0, formSeq = 0;
-  var state = { rows: null, types: [], forms: [], stones: [], links: [], inactive: false, owned: false, q: '', type: '', form: '' };
+  var state = { rows: null, types: [], forms: [], items: [], stones: [], herbs: [], links: [], inactive: false, owned: false, q: '', type: '', form: '' };
 
   function h(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -38,42 +38,55 @@
   // Is this a type that holds stones? Matched by name, since types are editable.
   function typeMatches(typeId, re) { var t = byId(state.types, typeId); return !!t && re.test(t.name); }
   function isJewelry(row) { return row.kind === 'material' && typeMatches(row.type_id, /jewel/i); }
+  var STONE_TYPE = /crystal|gem|stone/i, HERB_TYPE = /herb/i;
+  var DECK_TYPE = /tarot|oracle/i;
+  var OWN_PAGE = /jewel|crystal|gem|stone|herb|tarot|oracle/i;           // material types with a page of their own
+  function hasOwnPage(row) { return row.kind !== 'material' || typeMatches(row.type_id, OWN_PAGE); }
   function plain(s) { return String(s).toLowerCase().replace(/smokey/g, 'smoky').replace(/[^a-z0-9]+/g, ' ').trim(); }
-  // Stones whose whole name appears in the supply's name
-  function suggestions(text) {
+  // Entries whose whole name, or other name, appears in the supply's name
+  function suggestions(text, pool) {
     var n = ' ' + plain(text) + ' ';
-    return state.stones.filter(function (s) { return n.indexOf(' ' + plain(s.name) + ' ') !== -1; });
+    return pool.filter(function (s) {
+      return [s.name].concat((s.aliases || []).map(function (a) { return a.alias; }))
+        .some(function (name) { return n.indexOf(' ' + plain(name) + ' ') !== -1; });
+    });
   }
 
-  // The stone links box: chosen stones, suggestions from the name, and a list of the rest
-  function linkPicker(uid, chosen, nameInput) {
+  // The database links box: chosen entries, suggestions from the name, and a list of the rest.
+  // It offers herbs for an herb and stones for everything else.
+  function linkPicker(uid, chosen, nameInput, isHerb) {
+    var label = h('label', { for: uid + '-stone' });
     var chips = h('div', { class: 'chips' });
     var sugg = h('div', { class: 'chips' });
     var sel = h('select', { id: uid + '-stone' });
     function add(id) { if (chosen.indexOf(id) === -1) chosen.push(id); paint(); }
     function paint() {
       clear(chips); clear(sugg); clear(sel);
+      var herb = isHerb(), pool = herb ? state.herbs : state.stones;
+      label.textContent = (herb ? 'Herbs' : 'Stones') + ' in your database (optional)';
       chosen.forEach(function (id) {
-        var s = byId(state.stones, id);
-        var label = s ? s.name : 'Linked entry';
-        chips.appendChild(h('button', { class: 'chip-btn', type: 'button', 'aria-label': 'Unlink ' + label, text: label + '  ✕',
+        var s = byId(state.items, id);
+        var title = s ? s.name : 'Linked entry';
+        chips.appendChild(h('button', { class: 'chip-btn', type: 'button', 'aria-label': 'Unlink ' + title, text: title + '  ✕',
           onclick: function () { chosen.splice(chosen.indexOf(id), 1); paint(); } }));
       });
-      var found = suggestions(nameInput.value).filter(function (s) { return chosen.indexOf(s.id) === -1; });
+      var found = suggestions(nameInput.value, pool).filter(function (s) { return chosen.indexOf(s.id) === -1; });
       if (found.length) sugg.appendChild(h('span', { class: 'hint-inline', text: 'Suggested:' }));
       found.forEach(function (s) {
         sugg.appendChild(h('button', { class: 'chip-btn chip-suggest', type: 'button', text: '+ ' + s.name,
           onclick: function () { add(s.id); } }));
       });
-      sel.appendChild(h('option', { value: '', text: 'Choose a stone to link' }));
-      state.stones.forEach(function (s) {
+      sel.appendChild(h('option', { value: '', text: herb ? 'Choose an herb to link' : 'Choose a stone to link' }));
+      pool.forEach(function (s) {
         if (chosen.indexOf(s.id) === -1) sel.appendChild(h('option', { value: String(s.id), text: s.name }));
       });
     }
     sel.addEventListener('change', function () { if (sel.value) add(Number(sel.value)); });
     nameInput.addEventListener('input', paint);
     paint();
-    return h('div', null, [h('label', { for: uid + '-stone', text: 'Stones in your database (optional)' }), chips, sugg, sel]);
+    var box = h('div', null, [label, chips, sugg, sel]);
+    box.repaint = paint;
+    return box;
   }
 
   // Bring the saved links in line with the chosen ones
@@ -101,7 +114,7 @@
   }
 
   function friendly(err) {
-    if (err.code === '23505') return 'You already have something with that name, type and form. Check Supplies, Tools and My Jewelry.';
+    if (err.code === '23505') return 'You already have something with that name, type and form. Check Supplies and your other pages.';
     if (err.code === '23503') return 'This is used by a working, so it can’t be deleted. Mark it inactive instead and it will stay out of your pickers.';
     if (err.code === '23514') return 'Check the quantity: it must be a whole number, zero or more.';
     return err.message;
@@ -120,11 +133,14 @@
       h('option', { value: 'tool', text: 'Tool', selected: r.kind === 'tool' }),
       h('option', { value: 'material', text: 'Material', selected: r.kind === 'material' })
     ]);
-    var type = h('select', { id: uid + '-type' }, options(state.types.filter(function (t) {
+    var typeOpts = options(state.types.filter(function (t) {
+      if (opts.onlyType) return opts.onlyType.test(t.name);
       return !(opts.skipType && opts.skipType.test(t.name));
-    }), r.type_id, 'No type'));
+    }), r.type_id, 'No type');
+    if (opts.onlyType) typeOpts.shift();                    // one of these types is required
+    var type = h('select', { id: uid + '-type' }, typeOpts);
     var form = h('select', { id: uid + '-form' });
-    var typeWrap = h('div', null, [h('label', { for: uid + '-type', text: 'Type (optional)' }), type]);
+    var typeWrap = h('div', null, [h('label', { for: uid + '-type', text: opts.onlyType ? 'Type' : 'Type (optional)' }), type]);
     var formWrap = h('div', null, [h('label', { for: uid + '-form', text: 'Form (optional)' }), form]);
     function fillForms(current) {
       var list = type.value ? formsOf(Number(type.value)) : [];
@@ -144,18 +160,20 @@
     var from = h('input', { id: uid + '-from', type: 'text', maxlength: '200', value: r.acquired_from || '', autocomplete: 'off' });
     var whenGot = h('input', { id: uid + '-when', type: 'text', maxlength: '100', value: r.acquired_when || '', autocomplete: 'off',
       placeholder: 'For example: summer 2019' });
-    var stoneWrap = linkPicker(uid, chosen, name);
+    var stoneWrap = linkPicker(uid, chosen, name, function () { return typeMatches(Number(type.value), HERB_TYPE); });
     var gotWrap = h('div', null, [
       h('label', { for: uid + '-from', text: 'Where you got it (optional)' }), from,
       h('label', { for: uid + '-when', text: 'When (optional)' }), whenGot
     ]);
-    // Stone links are for crystals and jewelry. Where and when are for those and tools.
-    // Either also shows for anything that already has these details.
+    // Database links are for crystals, jewelry and herbs. Where and when are for those, tools
+    // and decks. Either also shows for anything that already has these details.
     function showStone() {
-      var had = !!(r.acquired_from || r.acquired_when);
-      stoneWrap.hidden = !(before.length || (kind.value === 'material' &&
-        (had || typeMatches(Number(type.value), /crystal|gem|stone|jewel/i))));
-      gotWrap.hidden = stoneWrap.hidden && !had && kind.value !== 'tool';
+      var t = Number(type.value), material = kind.value === 'material';
+      var links = material && (typeMatches(t, /crystal|gem|stone|jewel/i) || typeMatches(t, HERB_TYPE));
+      stoneWrap.hidden = !(before.length || links);
+      gotWrap.hidden = !(!stoneWrap.hidden || r.acquired_from || r.acquired_when ||
+        kind.value === 'tool' || (material && typeMatches(t, DECK_TYPE)));
+      stoneWrap.repaint();
     }
     fillForms(r.form_id);
     type.addEventListener('change', function () { fillForms(null); showStone(); });
@@ -189,7 +207,7 @@
       if (savedId == null) savedId = res.data.id;
       var linkErr = await saveLinks(savedId, before, chosen);
       saveBtn.disabled = false;
-      if (linkErr) { fail('It was saved, but its stone links were not: ' + linkErr.message); return; }
+      if (linkErr) { fail('It was saved, but its database links were not: ' + linkErr.message); return; }
       onDone('Saved “' + n + '”.', savedId);
     });
 
@@ -239,7 +257,7 @@
       client.from('supplies').select('id,name,kind,type_id,form_id,description,active,possessed,quantity,acquired_from,acquired_when').order('name'),
       client.from('supply_types').select('id,name,active,sort_order').order('sort_order'),
       client.from('supply_forms').select('id,type_id,name,active,sort_order').order('sort_order'),
-      client.from('items').select('id,name,scientific_name,description,details,type:types!inner(key,name,fields)').in('type.key', STONE_KEYS).order('name'),
+      client.from('items').select('id,name,scientific_name,description,details,aliases(alias),type:types!inner(key,name,fields)').in('type.key', STONE_KEYS.concat('herb')).order('name'),
       client.from('supply_items').select('supply_id,item_id')
     ]);
     var bad = all.filter(function (x) { return x.error; })[0];
@@ -247,7 +265,9 @@
     state.rows = all[0].data || [];
     state.types = all[1].data || [];
     state.forms = all[2].data || [];
-    state.stones = all[3].data || [];
+    state.items = all[3].data || [];
+    state.stones = state.items.filter(function (i) { return STONE_KEYS.indexOf(i.type.key) !== -1; });
+    state.herbs = state.items.filter(function (i) { return i.type.key === 'herb'; });
     state.links = all[4].data || [];
     return null;
   }
@@ -263,7 +283,7 @@
     function closeNew() { newPanel.hidden = true; newBtn.hidden = false; clear(newPanel); }
     newBtn.addEventListener('click', function () {
       clear(newPanel);
-      newPanel.appendChild(supplyForm(null, afterChange, closeNew, { hideKind: true, skipType: /jewel/i }));
+      newPanel.appendChild(supplyForm(null, afterChange, closeNew, { hideKind: true, skipType: OWN_PAGE }));
       newPanel.hidden = false; newBtn.hidden = true;
       var first = newPanel.querySelector('input'); if (first) first.focus();
     });
@@ -295,7 +315,7 @@
       function used(key) { return function (x) { return x.active || (state.rows || []).some(function (r) { return r[key] === x.id; }); }; }
       function pair(x) { return [String(x.id), x.name]; }
       if (state.type && state.type !== 'none' && !byId(state.types, Number(state.type))) state.type = '';
-      fill(typeSel, ['', 'All types'], state.types.filter(used('type_id')).filter(function (t) { return !/jewel/i.test(t.name); }).map(pair).concat([['none', 'No type']]), state.type);
+      fill(typeSel, ['', 'All types'], state.types.filter(used('type_id')).filter(function (t) { return !OWN_PAGE.test(t.name); }).map(pair).concat([['none', 'No type']]), state.type);
       var forms = formsOf(Number(state.type)).filter(used('form_id'));
       if (!forms.some(function (f) { return String(f.id) === state.form; })) state.form = '';
       fill(formSel, ['', 'All forms'], forms.map(pair), state.form);
@@ -352,7 +372,7 @@
       if (!state.rows) return;
       var q = state.q.trim().toLowerCase();
       var shown = state.rows.filter(function (r) {
-        if (r.kind !== 'material' || isJewelry(r)) return false;     // listed on their own pages
+        if (hasOwnPage(r)) return false;
         if (!state.inactive && !r.active) return false;
         if (state.owned && !r.possessed) return false;
         if (state.type === 'none' && r.type_id != null) return false;
@@ -360,7 +380,7 @@
         if (state.form && r.form_id !== Number(state.form)) return false;
         return !q || r.name.toLowerCase().indexOf(q) !== -1;
       });
-      if (!state.rows.some(function (r) { return r.kind === 'material' && !isJewelry(r); })) msg.textContent = 'No supplies yet. Tap New supply to add your first.';
+      if (state.rows.every(hasOwnPage)) msg.textContent = 'No supplies yet. Tap New supply to add your first.';
       else if (!shown.length) msg.textContent = 'Nothing matches. Inactive supplies are hidden unless you turn on Show inactive.';
       else msg.textContent = '';
       state.types.concat([{ id: null, name: 'No type' }]).forEach(function (t) {
@@ -393,6 +413,9 @@
     form: supplyForm,
     linkedIds: linkedIds,
     typeMatches: typeMatches,
-    isJewelry: isJewelry
+    isJewelry: isJewelry,
+    STONE_TYPE: STONE_TYPE,
+    HERB_TYPE: HERB_TYPE,
+    DECK_TYPE: DECK_TYPE
   };
 })();

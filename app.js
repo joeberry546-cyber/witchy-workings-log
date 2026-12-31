@@ -5,7 +5,9 @@
 
   var SECTIONS = {
     workings:   { title: 'Workings',      glyph: '✦', group: 'main',   blurb: 'Your spell log: planned and cast workings.' },
-    supplies:   { title: 'Supplies',      glyph: '❖', group: 'main',   blurb: 'Your materials and what you have on hand.' },
+    supplies:   { title: 'Supplies',      glyph: '❖', group: 'main',   blurb: 'Candles, oils, incense and your other materials.' },
+    herbs:      { title: 'Herbs',         glyph: '❦', group: 'main',   blurb: 'Your herb cupboard and what you have on hand.' },
+    decks:      { title: 'Decks',         glyph: '✶', group: 'main',   blurb: 'Your tarot and oracle decks.' },
     tools:      { title: 'Tools',         glyph: '⚒', group: 'main',   blurb: 'Wands, cauldrons, holders and the rest of your kit.' },
     crystals:   { title: 'My Crystals',   glyph: '◈', group: 'main',   blurb: 'Your stone collection and what each one is for.' },
     jewelry:    { title: 'My Jewelry',    glyph: '❂', group: 'main',   blurb: 'Rings, necklaces and more, with any stones they hold.' },
@@ -14,7 +16,7 @@
     steps:      { title: 'Casting steps', glyph: '✧', group: 'manage', blurb: 'The default checklist every new working starts with.' },
     settings:   { title: 'Settings',      glyph: '⚙', group: 'manage', blurb: 'Theme and other preferences.' }
   };
-  var ORDER = ['workings', 'supplies', 'tools', 'crystals', 'jewelry', 'mechanisms', 'supplytypes', 'steps', 'settings'];
+  var ORDER = ['workings', 'supplies', 'herbs', 'tools', 'crystals', 'jewelry', 'decks', 'mechanisms', 'supplytypes', 'steps', 'settings'];
   var APP_NAME = 'Alyssa’s Witchy Workings';
 
   function $(id) { return document.getElementById(id); }
@@ -47,6 +49,8 @@
   if (window.Supplies) window.Supplies.init(client, $('supplies-root'));
   if (window.Crystals) window.Crystals.init(client, $('crystals-root'));
   if (window.Jewelry) window.Jewelry.init(client, $('jewelry-root'));
+  if (window.Herbs) window.Herbs.init(client, $('herbs-root'));
+  if (window.Decks) window.Decks.init(client, $('decks-root'));
   if (window.Tools) window.Tools.init(client, $('tools-root'));
   if (window.Mechanisms) window.Mechanisms.init(client, $('mechanisms-root'));
   if (window.SupplyTypes) window.SupplyTypes.init(client, $('supplytypes-root'));
@@ -96,12 +100,16 @@
         : key === 'crystals' ? window.Crystals
         : key === 'jewelry' ? window.Jewelry
         : key === 'tools' ? window.Tools
+        : key === 'herbs' ? window.Herbs
+        : key === 'decks' ? window.Decks
         : key === 'settings' ? window.Settings : null;
       $('section-placeholder').hidden = !!mod;
       $('workings-root').hidden = key !== 'workings' || !mod;
       $('supplies-root').hidden = key !== 'supplies' || !mod;
       $('crystals-root').hidden = key !== 'crystals' || !mod;
       $('jewelry-root').hidden = key !== 'jewelry' || !mod;
+      $('decks-root').hidden = key !== 'decks' || !mod;
+      $('herbs-root').hidden = key !== 'herbs' || !mod;
       $('tools-root').hidden = key !== 'tools' || !mod;
       $('mechanisms-root').hidden = key !== 'mechanisms' || !mod;
       $('supplytypes-root').hidden = key !== 'supplytypes' || !mod;

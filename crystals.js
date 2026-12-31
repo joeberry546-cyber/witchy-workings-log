@@ -1,4 +1,4 @@
-// Alyssa's Witchy Workings: your collections (My Crystals, My Jewelry and Tools).
+// Alyssa's Witchy Workings: your collections (My Crystals, My Jewelry, Herbs, Decks and Tools).
 // Uses the data and edit form from supplies.js and the item details from workings.js.
 (function () {
   'use strict';
@@ -21,17 +21,21 @@
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
 
-  // Owned, active materials that are crystals, or are linked to a stone (jewelry included)
+  // Materials that are crystals, or are linked to a stone (jewelry included)
   function crystalPieces(data) {
     var S = window.Supplies;
     return data.rows.filter(function (r) {
-      return r.kind === 'material' && r.active && r.possessed &&
-        (S.typeMatches(r.type_id, /crystal|gem|stone/i) || S.linkedIds(r.id).length > 0);
+      return r.kind === 'material' && (S.typeMatches(r.type_id, S.STONE_TYPE) || stonesOf(data, r).length > 0);
     });
   }
   function stonesOf(data, row) {
     return window.Supplies.linkedIds(row.id).map(function (id) { return byId(data.stones, id); })
       .filter(Boolean).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
+  // Every database entry a piece is linked to, stones and herbs alike
+  function linkedOf(data, row) {
+    return window.Supplies.linkedIds(row.id).map(function (id) { return byId(data.items, id); }).filter(Boolean);
   }
 
   // Groups of pieces, in the order they are listed
@@ -80,7 +84,7 @@
   // One page of pieces. cfg says which pieces it holds and how they are listed.
   function page(cfg) {
     var root = null, view = 0;
-    var state = { by: cfg.by, q: '', open: {}, openId: null, owned: false, inactive: false };
+    var state = { by: cfg.by, only: '', q: '', open: {}, openId: null, owned: false, inactive: false };
 
     function render(token) {
       clear(root);
@@ -128,10 +132,10 @@
       if (cfg.newLabel) {
         var newBtn = h('button', { class: 'btn-gold', type: 'button', text: cfg.newLabel });
         newBtn.addEventListener('click', function () {
-          var opts = cfg.newOptions(data);
+          var opts = cfg.newOptions(data, state.only);
           clear(newPanel);
           if (!opts) {
-            newPanel.appendChild(h('p', { text: data.rows ? 'Add a supply type called Jewelry under Supply types first.' : 'Still loading. Try again in a moment.' }));
+            newPanel.appendChild(h('p', { text: data.rows ? 'Add a supply type called ' + cfg.typeName + ' under Supply types first.' : 'Still loading. Try again in a moment.' }));
             newPanel.hidden = false;
             return;
           }
@@ -155,6 +159,18 @@
         };
         press();
         root.appendChild(h('div', { class: 'filter-row' }, buttons));
+      }
+      if (cfg.typeFilters) {
+        var filters = cfg.typeFilters.map(function (f) {
+          var b = h('button', { class: 'toggle', type: 'button', text: f[1], 'aria-pressed': String(state.only === f[0]) });
+          b.addEventListener('click', function () {
+            state.only = f[0];
+            filters.forEach(function (x, i) { x.setAttribute('aria-pressed', String(state.only === cfg.typeFilters[i][0])); });
+            paint();
+          });
+          return b;
+        });
+        root.appendChild(h('div', { class: 'filter-row' }, filters));
       }
       if (cfg.newLabel) {
         root.appendChild(h('div', { class: 'filter-row' }, [toggle('Only what I have', 'owned'), toggle('Show inactive', 'inactive')]));
@@ -200,7 +216,7 @@
           thumb,
           h('span', { class: 'piece-text' }, [
             h('span', { class: 'item-name', text: row.name }),
-            h('span', { class: 'piece-sub', text: [form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
+            h('span', { class: 'piece-sub', text: [cfg.typeFilters && (byId(data.types, row.type_id) || {}).name, form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
           ])
         ].concat(tags)));
         var body = h('div', { class: 'item-body' });
@@ -212,6 +228,17 @@
           if (row.description) body.appendChild(h('p', { text: row.description }));
           if (row.acquired_from) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'Where:' }), h('span', { text: row.acquired_from })]));
           if (row.acquired_when) body.appendChild(h('div', { class: 'kv' }, [h('strong', { text: 'When:' }), h('span', { text: row.acquired_when })]));
+          if (cfg.about) linkedOf(data, row).forEach(function (item) {
+            var holder = h('div');
+            var about = h('button', { class: 'btn-quiet', type: 'button', 'aria-expanded': 'false', text: 'About ' + item.name });
+            about.addEventListener('click', function () {
+              var open = about.getAttribute('aria-expanded') !== 'true';
+              about.setAttribute('aria-expanded', String(open));
+              clear(holder);
+              if (open) holder.appendChild(stoneInfo(item));
+            });
+            body.appendChild(h('div', null, [about, holder]));
+          });
           var edit = h('button', { class: 'btn-quiet', type: 'button', text: 'Edit this ' + cfg.noun });
           edit.addEventListener('click', function () {
             editing = true;
@@ -240,12 +267,13 @@
         if (!data.rows) return;
         var all = cfg.rows(data);
         var visible = !cfg.newLabel ? all : all.filter(function (r) {
-          return (state.inactive || r.active) && (!state.owned || r.possessed);
+          return (state.inactive || r.active) && (!state.owned || r.possessed) &&
+            (!state.only || window.Supplies.typeMatches(r.type_id, new RegExp(state.only, 'i')));
         });
         var q = state.q.trim().toLowerCase();
         function matches(r) {
           var form = byId(data.forms, r.form_id);
-          return [r.name, r.description || '', form ? form.name : ''].concat(stonesOf(data, r).map(function (s) { return s.name; }))
+          return [r.name, r.description || '', form ? form.name : ''].concat(linkedOf(data, r).map(function (s) { return s.name; }))
             .join(' ').toLowerCase().indexOf(q) !== -1;
         }
         var shown = 0;
@@ -300,27 +328,57 @@
     };
   }
 
+  // A new piece that starts with its type already chosen
+  function newOfType(data, re, noun) {
+    var t = data.types.filter(function (x) { return re.test(x.name); })[0];
+    return t ? { noun: noun, kind: 'material', typeId: t.id, hideKind: true, hideType: true } : null;
+  }
+
   window.Crystals = page({
-    title: 'My Crystals', noun: 'piece', search: 'Search stones', hideKind: true, tagJewelry: true,
+    title: 'My Crystals', noun: 'piece', newLabel: 'New crystal', typeName: 'Crystal',
+    newOptions: function (data) { return newOfType(data, window.Supplies.STONE_TYPE, 'crystal'); }, search: 'Search stones', hideKind: true, tagJewelry: true,
     by: 'stone', groupings: [['stone', 'By stone'], ['form', 'By form']],
     rows: crystalPieces,
-    empty: 'No crystals yet. Add them in Supplies with the Crystal type.'
+    empty: 'No crystals yet. Tap New crystal to add your first.'
   });
 
   window.Jewelry = page({
     title: 'My Jewelry', noun: 'piece', search: 'Search jewelry', hideKind: true,
     by: 'form', groupings: [['form', 'By form'], ['stone', 'By stone']],
     rows: function (data) { return data.rows.filter(window.Supplies.isJewelry); },
-    newLabel: 'New piece',
-    newOptions: function (data) {
-      var t = data.types.filter(function (x) { return /jewel/i.test(x.name); })[0];
-      return t ? { noun: 'piece', kind: 'material', typeId: t.id, hideKind: true, hideType: true } : null;
-    },
+    newLabel: 'New piece', typeName: 'Jewelry',
+    newOptions: function (data) { return newOfType(data, /jewel/i, 'piece'); },
     empty: 'No jewelry yet. Tap New piece to add your first.'
   });
 
+  window.Herbs = page({
+    title: 'Herbs', noun: 'herb', search: 'Search herbs', hideKind: true, by: null, about: true,
+    rows: function (data) {
+      return data.rows.filter(function (r) { return r.kind === 'material' && window.Supplies.typeMatches(r.type_id, window.Supplies.HERB_TYPE); });
+    },
+    newLabel: 'New herb', typeName: 'Herb',
+    newOptions: function (data) { return newOfType(data, window.Supplies.HERB_TYPE, 'herb'); },
+    empty: 'No herbs yet. Tap New herb to add your first.'
+  });
+
+  window.Decks = page({
+    title: 'Tarot and Oracle Decks', noun: 'deck', search: 'Search decks', hideKind: true, by: null,
+    typeFilters: [['', 'All decks'], ['tarot', 'Tarot'], ['oracle', 'Oracle']],
+    rows: function (data) {
+      return data.rows.filter(function (r) { return r.kind === 'material' && window.Supplies.typeMatches(r.type_id, window.Supplies.DECK_TYPE); });
+    },
+    newLabel: 'New deck', typeName: 'Tarot deck or Oracle deck',
+    newOptions: function (data, only) {
+      var re = window.Supplies.DECK_TYPE;
+      var decks = data.types.filter(function (x) { return re.test(x.name); });
+      var t = decks.filter(function (x) { return new RegExp(only || 'tarot', 'i').test(x.name); })[0] || decks[0];
+      return t ? { noun: 'deck', kind: 'material', typeId: t.id, hideKind: true, onlyType: re } : null;
+    },
+    empty: 'No decks yet. Tap New deck to add your first.'
+  });
+
   window.Tools = page({
-    title: 'Tools', noun: 'tool', search: 'Search tools', by: null,
+    title: 'Tools', noun: 'tool', typeName: 'Tool', search: 'Search tools', by: null,
     rows: function (data) { return data.rows.filter(function (r) { return r.kind === 'tool'; }); },
     newLabel: 'New tool',
     newOptions: function (data) { return data.rows ? { noun: 'tool', kind: 'tool', hideKind: true } : null; },
