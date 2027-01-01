@@ -39,9 +39,9 @@
   function typeMatches(typeId, re) { var t = byId(state.types, typeId); return !!t && re.test(t.name); }
   function isJewelry(row) { return row.kind === 'material' && typeMatches(row.type_id, /jewel/i); }
   var STONE_TYPE = /crystal|gem|stone/i, HERB_TYPE = /herb/i;
-  var DECK_TYPE = /tarot|oracle/i;
+  var DECK_TYPE = /deck/i;
   var LIBRARY_TYPE = /book|journal/i, BOOK_TYPE = /book/i;
-  var OWN_PAGE = /jewel|crystal|gem|stone|herb|tarot|oracle|book|journal/i;   // material types with a page of their own
+  var OWN_PAGE = /jewel|crystal|gem|stone|herb|deck|book|journal/i;   // material types with a page of their own
   var READ_LABELS = { unread: 'Unread', reading: 'Reading', read: 'Read' };
   function hasOwnPage(row) { return row.kind !== 'material' || typeMatches(row.type_id, OWN_PAGE); }
   function plain(s) { return String(s).toLowerCase().replace(/smokey/g, 'smoky').replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -127,7 +127,7 @@
     var isNew = !row;
     opts = opts || {};
     var noun = opts.noun || 'supply';
-    var r = row || { name: '', kind: opts.kind || 'material', type_id: opts.typeId, description: '', quantity: null, possessed: true, active: true };
+    var r = row || { name: '', kind: opts.kind || 'material', type_id: opts.typeId, form_id: opts.formId, description: '', quantity: null, possessed: true, active: true };
     var uid = 'sup-' + (isNew ? 'new' : row.id) + '-' + (++formSeq);   // unique across pages
 
     var name = h('input', { id: uid + '-name', type: 'text', maxlength: '200', value: r.name, autocomplete: 'off' });

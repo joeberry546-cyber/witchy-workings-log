@@ -160,17 +160,19 @@
         press();
         root.appendChild(h('div', { class: 'filter-row' }, buttons));
       }
-      if (cfg.typeFilters) {
-        var filters = cfg.typeFilters.map(function (f) {
-          var b = h('button', { class: 'toggle', type: 'button', text: f[1], 'aria-pressed': String(state.only === f[0]) });
-          b.addEventListener('click', function () {
-            state.only = f[0];
-            filters.forEach(function (x, i) { x.setAttribute('aria-pressed', String(state.only === cfg.typeFilters[i][0])); });
-            paint();
-          });
-          return b;
+      // One button per form of this page's type, so a new form shows up by itself
+      var formRow = h('div', { class: 'filter-row', hidden: true });
+      if (cfg.formsOf) root.appendChild(formRow);
+      function paintForms() {
+        clear(formRow);
+        var names = formNames(data, cfg.formsOf);
+        if (names.indexOf(state.only) === -1) state.only = '';
+        [''].concat(names).forEach(function (name) {
+          var b = h('button', { class: 'toggle', type: 'button', text: name || cfg.allLabel, 'aria-pressed': String(state.only === name) });
+          b.addEventListener('click', function () { state.only = name; paint(); });
+          formRow.appendChild(b);
         });
-        root.appendChild(h('div', { class: 'filter-row' }, filters));
+        formRow.hidden = !names.length;
       }
       if (cfg.newLabel) {
         root.appendChild(h('div', { class: 'filter-row' }, [toggle('Only what I have', 'owned'), toggle('Show inactive', 'inactive')]));
@@ -235,7 +237,7 @@
           thumb,
           h('span', { class: 'piece-text' }, [
             h('span', { class: 'item-name', text: row.name }),
-            h('span', { class: 'piece-sub', text: [cfg.books && row.author, cfg.typeFilters && (byId(data.types, row.type_id) || {}).name, form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
+            h('span', { class: 'piece-sub', text: [cfg.books && row.author, form && form.name, row.quantity != null ? '× ' + row.quantity : '', extra].filter(Boolean).join(' · ') })
           ])
         ].concat(tags)));
         var body = h('div', { class: 'item-body' });
@@ -312,10 +314,11 @@
       function paint() {
         clear(listEl);
         if (!data.rows) return;
+        if (cfg.formsOf) paintForms();
         var all = cfg.rows(data);
         var visible = !cfg.newLabel ? all : all.filter(function (r) {
           return (state.inactive || r.active) && (!state.owned || r.possessed) &&
-            (!state.only || window.Supplies.typeMatches(r.type_id, new RegExp(state.only, 'i')));
+            (!state.only || (byId(data.forms, r.form_id) || {}).name === state.only);
         });
         var q = state.q.trim().toLowerCase();
         function matches(r) {
@@ -375,6 +378,24 @@
     };
   }
 
+  // The forms under the types matching re, in their listed order. Retired ones stay while in use.
+  function formNames(data, re) {
+    return data.forms.filter(function (f) {
+      return window.Supplies.typeMatches(f.type_id, re) &&
+        (f.active || data.rows.some(function (r) { return r.form_id === f.id; }));
+    }).map(function (f) { return f.name; }).filter(function (n, i, list) { return list.indexOf(n) === i; });
+  }
+
+  // A new deck or book starts on the form being looked at, or else the first one
+  function newWithForm(data, re, only, noun) {
+    var types = (data.types || []).filter(function (x) { return re.test(x.name); });
+    if (!types.length) return null;
+    var forms = data.forms.filter(function (f) { return f.active && window.Supplies.typeMatches(f.type_id, re); });
+    var form = forms.filter(function (f) { return f.name === only; })[0] || forms[0];
+    return { noun: noun, kind: 'material', typeId: form ? form.type_id : types[0].id, formId: form && form.id,
+      hideKind: true, onlyType: re, hideType: types.length === 1 };
+  }
+
   // A new piece that starts with its type already chosen
   function newOfType(data, re, noun) {
     var t = data.types.filter(function (x) { return re.test(x.name); })[0];
@@ -410,33 +431,23 @@
 
   window.Decks = page({
     title: 'Tarot and Oracle Decks', noun: 'deck', search: 'Search decks', hideKind: true, by: null,
-    typeFilters: [['', 'All decks'], ['tarot', 'Tarot'], ['oracle', 'Oracle']],
+    formsOf: /deck/i, allLabel: 'All decks',
     rows: function (data) {
       return data.rows.filter(function (r) { return r.kind === 'material' && window.Supplies.typeMatches(r.type_id, window.Supplies.DECK_TYPE); });
     },
-    newLabel: 'New deck', typeName: 'Tarot deck or Oracle deck',
-    newOptions: function (data, only) {
-      var re = window.Supplies.DECK_TYPE;
-      var decks = data.types.filter(function (x) { return re.test(x.name); });
-      var t = decks.filter(function (x) { return new RegExp(only || 'tarot', 'i').test(x.name); })[0] || decks[0];
-      return t ? { noun: 'deck', kind: 'material', typeId: t.id, hideKind: true, onlyType: re } : null;
-    },
+    newLabel: 'New deck', typeName: 'Deck',
+    newOptions: function (data, only) { return newWithForm(data, window.Supplies.DECK_TYPE, only, 'deck'); },
     empty: 'No decks yet. Tap New deck to add your first.'
   });
 
   window.Library = page({
     title: 'Library', noun: 'book', search: 'Search by title or author', hideKind: true, by: null, books: true,
-    typeFilters: [['', 'All'], ['non.?fiction', 'Nonfiction'], ['^book\\W+fiction', 'Fiction'], ['journal', 'Journals']],
+    formsOf: window.Supplies.LIBRARY_TYPE, allLabel: 'All',
     rows: function (data) {
       return data.rows.filter(function (r) { return r.kind === 'material' && window.Supplies.typeMatches(r.type_id, window.Supplies.LIBRARY_TYPE); });
     },
-    newLabel: 'Add to library', typeName: 'Book or Journal',
-    newOptions: function (data, only) {
-      var re = window.Supplies.LIBRARY_TYPE;
-      var books = data.types.filter(function (x) { return re.test(x.name); });
-      var t = books.filter(function (x) { return new RegExp(only || 'non.?fiction', 'i').test(x.name); })[0] || books[0];
-      return t ? { noun: 'book', kind: 'material', typeId: t.id, hideKind: true, onlyType: re } : null;
-    },
+    newLabel: 'Add to library', typeName: 'Book',
+    newOptions: function (data, only) { return newWithForm(data, window.Supplies.LIBRARY_TYPE, only, 'book'); },
     empty: 'Nothing in the library yet. Tap Add to library to start.'
   });
 
